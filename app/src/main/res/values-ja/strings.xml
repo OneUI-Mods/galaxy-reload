@@ -27,10 +27,10 @@
   <string name="reload_scope">画面ON・解除済みのときだけ実行します。認証設定は変更せず、引き継ぎ後は通常のロック処理へ戻ります。</string>
   <string name="reload_status_unknown">対応状況を確認するか、そのまま再読み込みを実行できます。</string>
   <string name="reload_status_ready">解除状態を引き継いで再読み込みできます。</string>
-  <string name="reload_status_setup">対応版を初めて読み込みます。引き継げなかった場合は、手動のロック解除が必要です。</string>
+  <string name="reload_status_setup">SystemUIの互換性を確認しました。初回の再読み込み前に、VectorでGalaxy Reloadの対象にSystemUIを追加してください。手動でのロック解除が必要な場合があります。</string>
+  <string name="reload_status_contract_unavailable">このSystemUIではGalaxy Reloadに必要なクラスやメソッドを確認できませんでした。</string>
   <string name="reload_status_done">再読み込みが完了しました。解除状態を引き継ぎました。</string>
   <string name="reload_status_locked">画面をONにしてロックを解除してから実行してください。</string>
-  <string name="reload_status_module">Adaptive Bar 0.6.18以降をインストールし、VectorでSystemUIを対象にしてください。</string>
   <string name="reload_status_unsupported">この端末・OSまたはユーザーでは利用できません。</string>
   <string name="reload_status_unlock">再読み込みは行いましたが、解除状態を引き継げませんでした。手動で解除してください。</string>
   <string name="reload_status_failed">処理を完了できませんでした。状態を確認してから再試行してください。</string>
@@ -44,5 +44,5 @@
   <string name="reload_status_cli">コマンドを準備しました。「コマンド」タブの例を使えます。</string>
   <string name="reload_status_cli_conflict">同じ場所に別のファイルがあるため、コマンドを配置しませんでした。</string>
   <string name="reload_requirements_title">対応環境</string>
-  <string name="reload_requirements">Galaxy S26 Ultra（SM-S948Q）のAndroid 16 / AZHL、Android 17 / BZI9向け。root、API 102対応Vector、Adaptive Bar 0.6.18以降が必要です。Android 16はコード上の対応で、今回の実機確認はAndroid 17で行います。</string>
+  <string name="reload_requirements">Galaxy S26 Ultra（SM-S948Q）のAndroid 17以降とrootが必要です。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はSystemUIのクラスとメソッドを照合します。</string>
 </resources>

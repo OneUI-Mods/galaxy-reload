@@ -1,14 +1,12 @@
 # Galaxy Reload
 
-Installation requires Android 17 (API 37) or later.
-
 [日本語](README.md) · English
 
-A root companion for reloading SystemUI while the screen is on and the phone is already unlocked. It works with Galaxy Adaptive Bar to carry the unlocked state across the reload without changing credentials or lock settings.
+Reloads SystemUI while the screen is on and the phone is already unlocked. The app's own Vector hook carries that unlocked session through the reload without changing credentials or lock settings.
 
 ## Requirements
 
-Targets Galaxy S26 Ultra (SM-S948Q), Android 17 / BZI9. Requires root, Vector with API 102 support, and Galaxy Adaptive Bar 0.6.18+ enabled in SystemUI. Initial loading or a failed handoff may still require manual unlocking.
+Requires a Galaxy S26 Ultra (SM-S948Q) on Android 17 or later with root. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. Galaxy Reload uses DexKit to check the required classes and methods after firmware updates.
 
 ## Usage
 

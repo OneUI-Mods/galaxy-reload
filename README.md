@@ -1,19 +1,17 @@
 # Galaxy Reload
 
-インストールにはAndroid 17（API 37）以降が必要です。
-
 [日本語](README.md) · [English](README.en.md)
 
-画面ON・解除済みの状態から、SystemUIを再読み込みするroot向けアプリです。Galaxy Adaptive Barと連携して解除状態を引き継ぎ、認証情報やロック設定を変更せずに再読み込みします。
+画面ON・解除済みの状態からSystemUIを再読み込みします。同じアプリのVectorフックが、認証情報やロック設定を変更せずに解除状態を引き継ぎます。
 
 ## 対応環境
 
-Galaxy S26 Ultra（SM-S948Q）のAndroid 17 / BZI9向けです。root、API 102対応Vector、SystemUIで有効なGalaxy Adaptive Bar 0.6.18以降が必要です。初回読み込みや引き継ぎに失敗した場合は、手動のロック解除が必要なことがあります。
+Galaxy S26 Ultra（SM-S948Q）のAndroid 17以降とrootが必要です。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はDexKitで必要なクラスとメソッドを照合します。
 
 ## 使い方
 
 1. [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases)から署名済みrelease APKをインストールします。
-2. アプリを開き、root管理アプリで権限を許可します。
+2. VectorでGalaxy Reloadを有効にし、対象にSystemUIを追加します。アプリを開き、root管理アプリで権限を許可します。
 3. 端末が点灯・解除済みであることを確認し、状態確認後に再読み込みします。
 
 ロック中、消灯中、強制認証が必要な状態では引き継ぎません。操作中にその状態へ変わった場合も中止します。再読み込みの対象はSystemUIです。

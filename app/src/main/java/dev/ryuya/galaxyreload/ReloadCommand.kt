@@ -2,7 +2,6 @@ package dev.ryuya.galaxyreload
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.net.LocalServerSocket
 import android.os.Build
 import android.os.Looper
@@ -21,8 +20,6 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.security.MessageDigest
-import java.util.Locale
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -34,24 +31,27 @@ class ReloadCommand {
     private lateinit var context: Context
     private var boot = 0
     private var hostUid = 0
+    private lateinit var hostApk: String
+    private var setupCompatible: Boolean? = null
 
     @Throws(Exception::class)
     private fun check(): String? {
         if (!ReloadCommand.firmwareSupported()) return "UNSUPPORTED"
-        if (!trustedCompanion()) return "MODULE_REQUIRED"
         val unlocked = unlocked()
         if (unlocked != "OK") return unlocked
         val pid = systemUiPid()
         if (pid <= 0) return "NO_SYSTEMUI"
-        val support = ReloadCommand.read(ReloadCommand.HOST.resolve(ReloadTicket.SUPPORT))
-        return if (matchesSupport(support, pid)) "READY" else "SETUP"
+        return when {
+            hasSupport(pid) -> "READY"
+            canSetUp() -> "SETUP"
+            else -> "CONTRACT_UNAVAILABLE"
+        }
     }
 
     /** Reload while retaining the native lock screen; never creates an unlock handover. */
     @Throws(Exception::class)
     private fun reloadLocked(): String? {
         if (!firmwareSupported()) return "UNSUPPORTED"
-        if (!trustedCompanion()) return "MODULE_REQUIRED"
         lockedReloadRejection()?.let {
             return it
         }
@@ -65,6 +65,7 @@ class ReloadCommand {
                     if (lock == null) return "BUSY"
                     val pid = systemUiPid()
                     if (pid <= 0 || !isSystemUi(pid)) return "NO_SYSTEMUI"
+                    if (!hasSupport(pid) && !canSetUp()) return "CONTRACT_UNAVAILABLE"
                     lockedReloadRejection()?.let {
                         return it
                     }
@@ -128,6 +129,7 @@ class ReloadCommand {
                     if (pid <= 0 || !isSystemUi(pid)) return "NO_SYSTEMUI"
                     val preflight = unlocked()
                     if (preflight != "OK") return preflight
+                    if (!hasSupport(pid) && !canSetUp()) return "CONTRACT_UNAVAILABLE"
                     val ticket =
                         ReloadTicket(
                             boot,
@@ -150,7 +152,10 @@ class ReloadCommand {
                             write(ReloadTicket.REQUEST, ticket.properties())
                             // Verify again immediately before terminating the exact process from
                             // this request.
-                            if (unlocked() != "OK" || !isSystemUi(pid)) {
+                            if (
+                                unlocked() != "OK" || !isSystemUi(pid) ||
+                                    (!hasSupport(pid) && !canSetUp())
+                            ) {
                                 Files.deleteIfExists(
                                     ReloadCommand.HOST.resolve(ReloadTicket.REQUEST),
                                 )
@@ -266,34 +271,24 @@ class ReloadCommand {
         else "OK"
     }
 
-    private fun trustedCompanion(): Boolean {
-        try {
-            val info =
-                context
-                    .getPackageManager()
-                    .getPackageInfo(
-                        ReloadCommand.BAR,
-                        PackageManager.GET_SIGNING_CERTIFICATES,
-                    )
-            if (info.getLongVersionCode() < 39 || info.signingInfo == null) return false
-            for (certificate in info.signingInfo!!.getApkContentsSigners()) {
-                val digest = MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray())
-                val hex = StringBuilder()
-                for (part in digest) hex.append(
-                    String.format(Locale.ROOT, "%02x", part.toInt() and 255),
-                )
-                if (ReloadCommand.BAR_SIGNER.contentEquals(hex)) return true
-            }
-        } catch (unavailable: Exception) {
-            return false
-        }
-        return false
+    private fun canSetUp(): Boolean {
+        setupCompatible?.let { return it }
+        val compatible = runCatching {
+            val module = context.packageManager.getApplicationInfo(BuildConfig.APPLICATION_ID, 0)
+            ReloadContract.matchesApk(module, hostApk)
+        }.onFailure { Log.w("GalaxyReload", "Could not verify the SystemUI APK", it) }
+            .getOrDefault(false)
+        setupCompatible = compatible
+        return compatible
     }
 
-    private fun matchesSupport(support: Properties, pid: Int): Boolean {
+    private fun hasSupport(pid: Int): Boolean {
+        val support = read(HOST.resolve(ReloadTicket.SUPPORT))
         return ReloadTicket.PROTOCOL.toString() == support.getProperty("protocol") &&
             boot.toString() == support.getProperty("boot") &&
-            pid.toString() == support.getProperty("pid")
+            pid.toString() == support.getProperty("pid") &&
+            Build.VERSION.SDK_INT.toString() == support.getProperty("sdk") &&
+            BuildConfig.VERSION_CODE.toString() == support.getProperty("moduleVersion")
     }
 
     @Throws(Exception::class)
@@ -365,9 +360,6 @@ class ReloadCommand {
     companion object {
         private val HOST = Path.of("/data/user_de/0/com.android.systemui/files")
         private val CLI = Path.of("/data/local/tmp/galaxy-reload")
-        private const val BAR = "dev.ryuya.galaxybar"
-        private const val BAR_SIGNER =
-            "aaecd6957a8e72d09462e04204b04b23c4f3bd3d9534fc62c4eb2ba29596265d"
         private val WRAPPER =
             """
             #!/system/bin/sh
@@ -407,6 +399,7 @@ class ReloadCommand {
                     )
                         throw SecurityException("Unexpected host")
                     tool.hostUid = host.uid
+                    tool.hostApk = host.sourceDir
                     val command =
                         if (args.size > 1) "invalid" else if (args.size == 0) "help" else args[0]
                     status =
@@ -442,14 +435,10 @@ class ReloadCommand {
             )
         }
 
-        private fun firmwareSupported(): Boolean {
-            return "m3q" == Build.DEVICE &&
-                (Build.VERSION.SDK_INT == 36 && "BP4A.251205.006.S948QOPS1AZHL" == Build.DISPLAY ||
-                    Build.VERSION.SDK_INT == 37 &&
-                        "samsung".equals(Build.MANUFACTURER, ignoreCase = true) &&
-                        "SM-S948Q" == Build.MODEL &&
-                        "CP2A.260605.016.S948QOPU1BZI9" == Build.DISPLAY)
-        }
+        private fun firmwareSupported(): Boolean =
+            ReloadFirmware.isCandidate(
+                Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL, Build.DEVICE,
+            )
 
         @Throws(Exception::class)
         private fun readBootCount(): Int {

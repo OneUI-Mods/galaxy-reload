@@ -265,6 +265,7 @@ class MainActivity : AppCompatActivity() {
         return when (code) {
             "READY" -> R.string.reload_status_ready
             "SETUP" -> R.string.reload_status_setup
+            "CONTRACT_UNAVAILABLE" -> R.string.reload_status_contract_unavailable
             "RELOADED" -> R.string.reload_status_done
             "INSTALLED" -> R.string.reload_status_cli
             "WAITING" -> R.string.reload_root_waiting
@@ -272,7 +273,6 @@ class MainActivity : AppCompatActivity() {
             "TIMEOUT" -> R.string.reload_root_timeout
             "LOCKED",
             "SCREEN_OFF" -> R.string.reload_status_locked
-            "MODULE_REQUIRED" -> R.string.reload_status_module
             "UNSUPPORTED",
             "UNSUPPORTED_USER" -> R.string.reload_status_unsupported
             "UNLOCK_NEEDED" -> R.string.reload_status_unlock

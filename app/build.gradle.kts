@@ -10,8 +10,8 @@ android {
         applicationId = "dev.ryuya.galaxyreload"
         minSdk = 37
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.2.4"
+        versionCode = 9
+        versionName = "0.2.7"
     }
     buildFeatures { buildConfig = true }
     buildTypes {
@@ -29,6 +29,8 @@ android {
 
 dependencies {
     implementation("com.google.android.material:material:1.14.0")
+    implementation("org.luckypray:dexkit:2.3.0")
+    compileOnly("io.github.libxposed:api:102.0.0")
     testImplementation("junit:junit:4.13.2")
 }
 

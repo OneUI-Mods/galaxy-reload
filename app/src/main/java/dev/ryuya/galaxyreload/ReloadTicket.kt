@@ -3,7 +3,7 @@ package dev.ryuya.galaxyreload
 import java.util.Properties
 import kotlin.jvm.JvmRecord
 
-/* Protocol 1: a short-lived request in SystemUI's private, owner-only storage. */
+/* Protocol 2: a short-lived request in SystemUI's private, owner-only storage. */
 @JvmRecord
 data class ReloadTicket(
     val boot: Int,
@@ -19,9 +19,9 @@ data class ReloadTicket(
         userUnlocked: Boolean,
     ): Boolean {
         return boot >= 0 &&
-            boot === currentBoot &&
-            user === 0 &&
-            user === currentUser &&
+            boot == currentBoot &&
+            user == 0 &&
+            user == currentUser &&
             created >= 0 &&
             now >= created &&
             now - created <= ReloadTicket.REQUEST_LIFETIME_MS &&
@@ -40,12 +40,12 @@ data class ReloadTicket(
     }
 
     companion object {
-        const val PROTOCOL = 1
+        const val PROTOCOL = 2
         const val REQUEST_LIFETIME_MS = 12000L
-        const val REQUEST = "galaxy-reload-request.properties"
-        const val SUPPORT = "galaxy-reload-support.properties"
-        const val RESULT = "galaxy-reload-result.properties"
-        const val CANCEL = "galaxy-reload-cancel.properties"
+        const val REQUEST = "galaxy-reload-v2-request.properties"
+        const val SUPPORT = "galaxy-reload-v2-support.properties"
+        const val RESULT = "galaxy-reload-v2-result.properties"
+        const val CANCEL = "galaxy-reload-v2-cancel.properties"
 
         @JvmStatic
         fun parse(properties: Properties): ReloadTicket? {

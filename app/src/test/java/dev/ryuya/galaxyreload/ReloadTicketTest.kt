@@ -32,7 +32,7 @@ open class ReloadTicketTest {
     fun malformedAndUnknownProtocolsAreRejected() {
         assertNull(ReloadTicket.parse(Properties()))
         var p = ticket.properties()
-        p.setProperty("protocol", "2")
+        p.setProperty("protocol", "1")
         assertNull(ReloadTicket.parse(p))
         p = ticket.properties()
         p.setProperty("nonce", "invalid")
