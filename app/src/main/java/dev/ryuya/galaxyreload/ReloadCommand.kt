@@ -437,7 +437,7 @@ class ReloadCommand {
 
         private fun firmwareSupported(): Boolean =
             ReloadFirmware.isCandidate(
-                Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL, Build.DEVICE,
+                Build.VERSION.SDK_INT, Build.MANUFACTURER,
             )
 
         @Throws(Exception::class)

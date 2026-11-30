@@ -19,7 +19,7 @@ class ReloadHook : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage || param.packageName != SYSTEM_UI ||
             Application.getProcessName() != SYSTEM_UI || Process.myUid() / 100_000 != 0 ||
-            !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
+            !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT, Build.MANUFACTURER)
         ) return
         if (!bootstrapRegistered.compareAndSet(false, true)) return
 
