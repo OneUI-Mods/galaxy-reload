@@ -188,10 +188,10 @@ internal class ReloadSession(
                 ) as Number)
                 .toInt()
         if (user != ticket!!.user) return false
-        val monitor = contract.get(mediator!!, "mUpdateMonitor")
+        val monitor = contract.get(mediator!!, "mUpdateMonitor") ?: return false
         if (
-            JavaBoolean.TRUE == contract.call(monitor!!, "isUserInLockdown", user) ||
-                JavaBoolean.TRUE == contract.call(monitor, "isForcedLock") ||
+            JavaBoolean.TRUE == contract.call(monitor, "isUserInLockdown", user) ||
+                !contract.forceLockClear(monitor) ||
                 JavaBoolean.TRUE == contract.call(monitor, "isSimPinSecure")
         )
             return false

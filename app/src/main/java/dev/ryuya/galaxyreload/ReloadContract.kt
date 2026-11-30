@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Process
 import java.io.File
 import java.lang.reflect.Field
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.zip.ZipEntry
@@ -18,6 +19,7 @@ internal object ReloadContract {
     private const val TRANSITION = "com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor"
     private const val CONTROLLER = "com.android.keyguard.KeyguardViewController"
     private const val MONITOR = "com.android.keyguard.KeyguardUpdateMonitor"
+    private const val SEC_MONITOR = "com.android.keyguard.KeyguardSecUpdateMonitorImpl"
     private const val SELECTED_USER = "com.android.systemui.user.domain.interactor.SelectedUserInteractor"
     private const val FLOW = "kotlinx.coroutines.flow.ReadonlyStateFlow"
     private const val LAZY = "dagger.Lazy"
@@ -35,7 +37,7 @@ internal object ReloadContract {
         MethodSpec(MEDIATOR, "onKeyguardExitFinished", "void", listOf("java.lang.String")),
         MethodSpec(MEDIATOR, "showKeyguard$1", "void", listOf(BUNDLE)),
         MethodSpec(CONTROLLER, "hide", "void", listOf("long", "long")),
-        MethodSpec(MONITOR, "isForcedLock", "boolean"),
+        MethodSpec(SEC_MONITOR, "isForcedLock", "boolean"),
         MethodSpec(MONITOR, "isSimPinSecure", "boolean"),
         MethodSpec(MONITOR, "isUserInLockdown", "boolean", listOf("int")),
         MethodSpec(SELECTED_USER, "getSelectedUserId", "int"),
@@ -59,7 +61,7 @@ internal object ReloadContract {
         return DexKitBridge.create(systemUiApk).use { bridge ->
             val classes = (methods.map { it.owner } + fields.map { it.owner })
                 .distinct().associateWith { bridge.getClassData(it) }
-            methods.all { spec ->
+            classes[SEC_MONITOR]?.superClass?.name == MONITOR && methods.all { spec ->
                 classes[spec.owner]?.methods?.count {
                     it.name == spec.name && it.paramTypeNames == spec.params &&
                         it.returnTypeName == spec.returns && !Modifier.isStatic(it.modifiers)
@@ -79,6 +81,7 @@ internal object ReloadContract {
             "long" -> Long::class.javaPrimitiveType!!
             else -> Class.forName(name, false, loader)
         }
+        check(type(SEC_MONITOR).superclass == type(MONITOR))
         val boundMethods = methods.associate { spec ->
             val method = type(spec.owner).getDeclaredMethod(spec.name, *spec.params.map(::type).toTypedArray())
             check(method.returnType.name == spec.returns && !Modifier.isStatic(method.modifiers))
@@ -99,6 +102,16 @@ internal object ReloadContract {
         fun get(receiver: Any, name: String): Any? = fields.getValue(name).get(receiver)
         fun call(receiver: Any, name: String, vararg arguments: Any?): Any? =
             method(name).invoke(receiver, *arguments)
+
+        fun forceLockClear(monitor: Any): Boolean {
+            val check = method("isForcedLock")
+            if (!check.declaringClass.isInstance(monitor)) return false
+            return try {
+                check.invoke(monitor) == false
+            } catch (_: InvocationTargetException) {
+                false
+            }
+        }
     }
 
     private fun loadDexKit(module: ApplicationInfo) {
