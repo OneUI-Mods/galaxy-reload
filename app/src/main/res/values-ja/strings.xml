@@ -44,5 +44,5 @@
   <string name="reload_status_cli">コマンドを準備しました。「コマンド」タブの例を使えます。</string>
   <string name="reload_status_cli_conflict">同じ場所に別のファイルがあるため、コマンドを配置しませんでした。</string>
   <string name="reload_requirements_title">対応環境</string>
-  <string name="reload_requirements">Galaxy S26 Ultra（SM-S948Q）のAndroid 17以降とrootが必要です。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はSystemUIのクラスとメソッドを照合します。</string>
+  <string name="reload_requirements">Android 17以降のroot化済みGalaxyで、SystemUIの互換性チェックを通過すると利用できます。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。互換性チェックでは、必要なクラス、メソッド、フィールドを照合します。</string>
 </resources>

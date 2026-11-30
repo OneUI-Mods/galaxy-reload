@@ -44,5 +44,5 @@
   <string name="reload_status_cli">Command installed. Use the example on the Commands tab.</string>
   <string name="reload_status_cli_conflict">A different file exists at the command path, so it was left untouched.</string>
   <string name="reload_requirements_title">Requirements</string>
-  <string name="reload_requirements">Galaxy S26 Ultra (SM-S948Q) on Android 17 or later. Root is required. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. Galaxy Reload checks the required SystemUI classes and methods on each build.</string>
+  <string name="reload_requirements">Requires a rooted Galaxy running Android 17 or later that passes the SystemUI compatibility check. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. The check verifies the required SystemUI classes, methods, and fields.</string>
 </resources>

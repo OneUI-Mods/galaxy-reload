@@ -10,8 +10,8 @@ android {
         applicationId = "dev.ryuya.galaxyreload"
         minSdk = 37
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.2.9"
+        versionCode = 12
+        versionName = "0.2.10"
     }
     buildFeatures { buildConfig = true }
     buildTypes {
