@@ -6,7 +6,7 @@ Reloads SystemUI while the screen is on and the phone is already unlocked. The a
 
 ## Requirements
 
-Requires a rooted Galaxy on Android 17 or later whose SystemUI passes the required class, method, and field checks. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. Galaxy Reload uses DexKit to check the required classes and methods after firmware updates.
+Requires a rooted Galaxy on Android 16 or later whose SystemUI passes the required class, method, and field checks. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. Galaxy Reload uses DexKit to check the required classes and methods after firmware updates.
 
 ## Usage
 

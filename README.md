@@ -6,7 +6,7 @@
 
 ## 対応環境
 
-Android 17以降のGalaxyとrootが必要です。必要なSystemUIのクラス、メソッド、フィールドを確認できる端末で動作します。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はDexKitで必要なクラスとメソッドを照合します。
+Android 16以降のGalaxyとrootが必要です。必要なSystemUIのクラス、メソッド、フィールドを確認できる端末で動作します。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はDexKitで必要なクラスとメソッドを照合します。
 
 ## 使い方
 
