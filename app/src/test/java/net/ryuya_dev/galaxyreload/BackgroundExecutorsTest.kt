@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 import java.util.Collections
 import java.util.concurrent.CountDownLatch

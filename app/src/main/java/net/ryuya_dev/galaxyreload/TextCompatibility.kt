@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 /** Preserve pre-migration text behavior using Kotlin whitespace and Regex operations. */
 internal object TextCompatibility {

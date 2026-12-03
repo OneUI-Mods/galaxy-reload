@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -364,10 +364,10 @@ class ReloadCommand {
             """
             #!/system/bin/sh
             # Galaxy Reload CLI protocol 1
-            app_apk=${'$'}(pm path dev.ryuya.galaxyreload | sed -n 's/^package://p' | head -n 1)
+            app_apk=${'$'}(pm path net.ryuya_dev.galaxyreload | sed -n 's/^package://p' | head -n 1)
             [ -n "${'$'}app_apk" ] || { echo APP_NOT_INSTALLED; exit 2; }
             export CLASSPATH="${'$'}app_apk"
-            exec /system/bin/app_process / dev.ryuya.galaxyreload.ReloadCommand "${'$'}@"
+            exec /system/bin/app_process / net.ryuya_dev.galaxyreload.ReloadCommand "${'$'}@"
 
             """
                 .trimIndent()

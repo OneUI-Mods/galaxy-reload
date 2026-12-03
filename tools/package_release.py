@@ -19,7 +19,7 @@ def run(*args, capture=False):
 
 def validate(apk, tools):
     badging = run(tools / 'aapt2', 'dump', 'badging', apk, capture=True).stdout
-    if "name='dev.ryuya.galaxyreload'" not in badging or "targetSdkVersion:'37'" not in badging:
+    if "name='net.ryuya_dev.galaxyreload'" not in badging or "targetSdkVersion:'37'" not in badging:
         raise RuntimeError('Unexpected application or target SDK')
     if 'application-debuggable' in badging or 'uses-permission: name=\'android.permission.INTERNET\'' in badging:
         raise RuntimeError('Unexpected debug flag or network permission')

@@ -1,17 +1,17 @@
 plugins { id("com.android.application") }
 
 android {
-    namespace = "dev.ryuya.galaxyreload"
+    namespace = "net.ryuya_dev.galaxyreload"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        applicationId = "dev.ryuya.galaxyreload"
+        applicationId = "net.ryuya_dev.galaxyreload"
         minSdk = 36
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.2.11"
+        versionCode = 14
+        versionName = "0.2.12"
     }
     buildFeatures { buildConfig = true }
     buildTypes {

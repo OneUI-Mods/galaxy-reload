@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 import android.app.Application
 import android.content.Context

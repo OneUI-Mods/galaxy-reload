@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -60,7 +60,7 @@ class MainActivity : AppCompatActivity() {
                         val command =
                             ("CLASSPATH=" +
                                 MainActivity.Operation.quote(apk) +
-                                " /system/bin/app_process / dev.ryuya.galaxyreload.ReloadCommand " +
+                                " /system/bin/app_process / net.ryuya_dev.galaxyreload.ReloadCommand " +
                                 action)
                         val outcome = RootShell.execute(command)
                         val lines = Pattern.compile("\\R").split(outcome.text.trim())

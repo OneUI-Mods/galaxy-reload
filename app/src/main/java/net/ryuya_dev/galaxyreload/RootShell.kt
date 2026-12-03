@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException

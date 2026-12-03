@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 internal object ReloadFirmware {
     fun isCandidate(sdk: Int, manufacturer: String?): Boolean =

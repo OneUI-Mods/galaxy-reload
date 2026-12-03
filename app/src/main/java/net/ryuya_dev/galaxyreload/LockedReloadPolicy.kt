@@ -1,4 +1,4 @@
-package dev.ryuya.galaxyreload
+package net.ryuya_dev.galaxyreload
 
 /** This opt-in path retains the keyguard and never creates an authentication handover. */
 internal object LockedReloadPolicy {
