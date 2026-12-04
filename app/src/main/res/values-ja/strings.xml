@@ -11,7 +11,7 @@
   <string name="legal_distribution_notices">配布物の著作権表示</string>
   <string name="app_name">Galaxy Reload</string>
   <string name="reload_heading">SystemUIの再読み込み</string>
-  <string name="reload_intro">バーや通知パネルを読み込み直します。解除済みの画面状態を引き継ぎます。</string>
+  <string name="reload_intro">ステータスバーと通知パネルを読み込み直し、解除済みの画面状態を引き継ぎます。</string>
   <string name="reload_root_title">rootアクセス</string>
   <string name="reload_root_unknown">まだ確認していません</string>
   <string name="reload_root_waiting">SUの許可を確認しています…</string>

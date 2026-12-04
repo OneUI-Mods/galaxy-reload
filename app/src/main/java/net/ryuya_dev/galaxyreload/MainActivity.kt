@@ -114,7 +114,8 @@ class MainActivity : AppCompatActivity() {
         )
         val toolbar = MaterialToolbar(this)
         toolbar.setTitle(R.string.app_name)
-        root.addView(toolbar, LayoutParams(-1, dp(64)))
+        toolbar.setMinimumHeight(dp(64))
+        root.addView(toolbar, LayoutParams(-1, -2))
         pages = SettingsTabs(this, root, saved)
         val reloadPage = pages.page(R.string.reload_tab)
         val commandPage = pages.page(R.string.reload_cli_tab)
@@ -130,11 +131,13 @@ class MainActivity : AppCompatActivity() {
                 ),
             ),
         )
-        reloadPage.addView(icon, LayoutParams(dp(72), dp(72)))
-        text(
-            reloadPage,
-            R.string.reload_heading,
-            com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall,
+        reloadPage.addView(icon, LayoutParams(dp(56), dp(56)))
+        heading(
+            text(
+                reloadPage,
+                R.string.reload_heading,
+                com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall,
+            ),
         )
         text(
             reloadPage,
@@ -142,24 +145,30 @@ class MainActivity : AppCompatActivity() {
             com.google.android.material.R.style.TextAppearance_Material3_BodyLarge,
         )
         val access = card(reloadPage)
-        text(
-            access,
-            R.string.reload_root_title,
-            com.google.android.material.R.style.TextAppearance_Material3_TitleMedium,
-        )
-        val permission =
+        heading(
             text(
                 access,
-                R.string.reload_root_unknown,
-                com.google.android.material.R.style.TextAppearance_Material3_BodyMedium,
+                R.string.reload_root_title,
+                com.google.android.material.R.style.TextAppearance_Material3_TitleMedium,
+            ),
+        )
+        val permission =
+            live(
+                text(
+                    access,
+                    R.string.reload_root_unknown,
+                    com.google.android.material.R.style.TextAppearance_Material3_BodyMedium,
+                ),
             )
-        val check = button(access, R.string.reload_root_check)
+        val check = button(access, R.string.reload_root_check, outlined = true)
         val operation = card(reloadPage)
         val status =
-            text(
-                operation,
-                R.string.reload_status_unknown,
-                com.google.android.material.R.style.TextAppearance_Material3_BodyLarge,
+            live(
+                text(
+                    operation,
+                    R.string.reload_status_unknown,
+                    com.google.android.material.R.style.TextAppearance_Material3_TitleMedium,
+                ),
             )
         val reload = button(operation, R.string.reload_action)
         reload.setIconResource(R.drawable.ic_guard)
@@ -168,10 +177,12 @@ class MainActivity : AppCompatActivity() {
             R.string.reload_scope,
             com.google.android.material.R.style.TextAppearance_Material3_BodySmall,
         )
-        text(
-            commandPage,
-            R.string.reload_cli_heading,
-            com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall,
+        heading(
+            text(
+                commandPage,
+                R.string.reload_cli_heading,
+                com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall,
+            ),
         )
         text(
             commandPage,
@@ -181,10 +192,12 @@ class MainActivity : AppCompatActivity() {
         val cli = card(commandPage)
         val install = button(cli, R.string.reload_cli_install)
         val commandStatus =
-            text(
-                cli,
-                R.string.reload_status_unknown,
-                com.google.android.material.R.style.TextAppearance_Material3_BodyMedium,
+            live(
+                text(
+                    cli,
+                    R.string.reload_status_unknown,
+                    com.google.android.material.R.style.TextAppearance_Material3_TitleSmall,
+                ),
             )
         val command =
             text(
@@ -195,7 +208,7 @@ class MainActivity : AppCompatActivity() {
         command.setText(MainActivity.CLI_COMMAND)
         command.setTypeface(Typeface.MONOSPACE)
         command.setTextIsSelectable(true)
-        button(cli, R.string.reload_cli_copy)
+        button(cli, R.string.reload_cli_copy, outlined = true)
             .setOnClickListener(
                 OnClickListener { v: View? ->
                     getSystemService<ClipboardManager?>(ClipboardManager::class.java)
@@ -212,17 +225,19 @@ class MainActivity : AppCompatActivity() {
             R.string.reload_cli_check_note,
             com.google.android.material.R.style.TextAppearance_Material3_BodyMedium,
         )
-        text(
-            infoPage,
-            R.string.reload_requirements_title,
-            com.google.android.material.R.style.TextAppearance_Material3_TitleLarge,
+        heading(
+            text(
+                infoPage,
+                R.string.reload_requirements_title,
+                com.google.android.material.R.style.TextAppearance_Material3_TitleLarge,
+            ),
         )
         text(
             infoPage,
             R.string.reload_requirements,
             com.google.android.material.R.style.TextAppearance_Material3_BodyLarge,
         )
-        button(infoPage, R.string.legal_title)
+        button(infoPage, R.string.legal_title, outlined = true)
             .setOnClickListener(
                 OnClickListener { v: View? ->
                     startActivity(Intent(this, LicensesActivity::class.java))
@@ -292,11 +307,11 @@ class MainActivity : AppCompatActivity() {
         val card = MaterialCardView(this)
         card.setRadius(dp(24).toFloat())
         val lp = LayoutParams(-1, -2)
-        lp.setMargins(0, dp(16), 0, dp(8))
+        lp.setMargins(0, dp(12), 0, dp(4))
         parent.addView(card, lp)
         val body = LinearLayout(this)
         body.setOrientation(LinearLayout.VERTICAL)
-        body.setPadding(dp(20), dp(20), dp(20), dp(20))
+        body.setPadding(dp(16), dp(12), dp(16), dp(16))
         card.addView(body)
         return body
     }
@@ -304,11 +319,32 @@ class MainActivity : AppCompatActivity() {
     private fun button(
         parent: LinearLayout,
         label: Int,
+        outlined: Boolean = false,
     ): MaterialButton {
-        val button = MaterialButton(this)
+        val button =
+            if (outlined)
+                MaterialButton(
+                    this,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+            else MaterialButton(this)
         button.setText(label)
-        parent.addView(button, LayoutParams(-1, -2))
+        button.setMinHeight(dp(48))
+        val lp = LayoutParams(-1, -2)
+        lp.setMargins(0, dp(4), 0, dp(4))
+        parent.addView(button, lp)
         return button
+    }
+
+    private fun heading(view: MaterialTextView): MaterialTextView {
+        ViewCompat.setAccessibilityHeading(view, true)
+        return view
+    }
+
+    private fun live(view: MaterialTextView): MaterialTextView {
+        ViewCompat.setAccessibilityLiveRegion(view, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+        return view
     }
 
     private fun text(
@@ -320,7 +356,7 @@ class MainActivity : AppCompatActivity() {
         view.setText(label)
         view.setTextAppearance(style)
         val lp = LayoutParams(-1, -2)
-        lp.setMargins(0, dp(8), 0, dp(8))
+        lp.setMargins(0, dp(6), 0, dp(6))
         parent.addView(view, lp)
         return view
     }

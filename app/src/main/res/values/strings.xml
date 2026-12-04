@@ -11,7 +11,7 @@
   <string name="legal_distribution_notices">Distribution notices</string>
   <string name="app_name">Galaxy Reload</string>
   <string name="reload_heading">Reload SystemUI</string>
-  <string name="reload_intro">Reload the status bar and notification panel while resuming an already-unlocked screen.</string>
+  <string name="reload_intro">Reloads the status bar and notification panel, then resumes your already-unlocked screen.</string>
   <string name="reload_root_title">Root access</string>
   <string name="reload_root_unknown">Not checked yet</string>
   <string name="reload_root_waiting">Waiting for SU authorization…</string>
@@ -24,7 +24,7 @@
   <string name="reload_tab">Reload</string>
   <string name="reload_cli_tab">Commands</string>
   <string name="reload_info_tab">About</string>
-  <string name="reload_scope">Requires the screen to be on and unlocked. Authentication settings stay unchanged. Normal locking resumes after the handover.</string>
+  <string name="reload_scope">Screen must be on and unlocked. Authentication settings are not changed. Normal locking resumes after the handover.</string>
   <string name="reload_status_unknown">Check compatibility or start a reload directly.</string>
   <string name="reload_status_ready">Ready to reload and resume the unlocked session.</string>
   <string name="reload_status_setup">SystemUI is compatible. Enable Galaxy Reload for SystemUI in Vector before the first reload. Manual unlock may be needed.</string>
@@ -40,7 +40,7 @@
   <string name="reload_cli_install">Prepare command</string>
   <string name="reload_cli_command">Command</string>
   <string name="reload_cli_copy">Copy command</string>
-  <string name="reload_cli_check_note">Replace the final reload with check to inspect readiness without restarting. Root is required.</string>
+  <string name="reload_cli_check_note">To check readiness without restarting, replace the final reload with check. Requires root.</string>
   <string name="reload_status_cli">Command installed. Use the example on the Commands tab.</string>
   <string name="reload_status_cli_conflict">A different file exists at the command path, so it was left untouched.</string>
   <string name="reload_requirements_title">Requirements</string>
