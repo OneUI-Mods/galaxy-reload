@@ -304,7 +304,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun card(parent: LinearLayout): LinearLayout {
-        val card = MaterialCardView(this)
+        val card = MaterialCardView(this).apply { cardElevation = 0f }
         card.setRadius(dp(24).toFloat())
         val lp = LayoutParams(-1, -2)
         lp.setMargins(0, dp(12), 0, dp(4))
@@ -338,6 +338,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun heading(view: MaterialTextView): MaterialTextView {
+        view.setLineSpacing(dp(2).toFloat(), 1f)
         ViewCompat.setAccessibilityHeading(view, true)
         return view
     }

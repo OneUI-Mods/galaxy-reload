@@ -59,7 +59,22 @@ constructor(
         body.setOrientation(LinearLayout.VERTICAL)
         val padding = Math.round(20 * context.getResources().getDisplayMetrics().density)
         body.setPadding(padding, padding, padding, padding)
-        scroll.addView(body)
+        scroll.addView(
+            body,
+            android.widget.FrameLayout.LayoutParams(
+                -1, -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+            ),
+        )
+        val maximumWidth = (640 * context.resources.displayMetrics.density).toInt()
+        scroll.addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+            val available = right - left - view.paddingLeft - view.paddingRight
+            val width = if (available > maximumWidth) maximumWidth else -1
+            val params = body.layoutParams
+            if (params.width != width) {
+                params.width = width
+                body.requestLayout()
+            }
+        }
         pages.add(scroll)
         val restoreY = if (saved == null) 0 else saved.getInt("page_scroll_" + index, 0)
         pendingScrolls.add(if (restoreY > 0) restoreY else null)
