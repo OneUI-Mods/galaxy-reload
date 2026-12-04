@@ -67,9 +67,24 @@ class LicensesActivity : AppCompatActivity() {
             .setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         root = LinearLayout(this)
         root.setOrientation(LinearLayout.VERTICAL)
-        setContentView(root)
-        ViewCompat.setOnApplyWindowInsetsListener(
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(
             root,
+            android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER_HORIZONTAL),
+        )
+        val maximumWidth = (720 * resources.displayMetrics.density).toInt()
+        frame.addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+            val available = right - left - view.paddingLeft - view.paddingRight
+            val width = if (available > maximumWidth) maximumWidth else -1
+            val params = root.layoutParams
+            if (params.width != width) {
+                params.width = width
+                root.requestLayout()
+            }
+        }
+        setContentView(frame)
+        ViewCompat.setOnApplyWindowInsetsListener(
+            frame,
             OnApplyWindowInsetsListener { v: View, insets: WindowInsetsCompat ->
                 val bars = insets.getInsets(Type.systemBars() or Type.displayCutout())
                 val ime = insets.getInsets(Type.ime())
@@ -77,7 +92,7 @@ class LicensesActivity : AppCompatActivity() {
                 insets
             },
         )
-        ViewCompat.requestApplyInsets(root)
+        ViewCompat.requestApplyInsets(frame)
         query = if (state == null) "" else state.getString("license_query", "")
         first = if (state == null) 0 else state.getInt("license_first", 0)
         top = if (state == null) 0 else state.getInt("license_top", 0)
@@ -142,6 +157,7 @@ class LicensesActivity : AppCompatActivity() {
         val field = TextInputLayout(this)
         field.setHint(getString(R.string.legal_search))
         field.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE)
+        field.endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
         val search = TextInputEditText(field.getContext())
         search.setId(R.id.license_search)
         search.setSingleLine(true)
@@ -220,7 +236,11 @@ class LicensesActivity : AppCompatActivity() {
                     parent: ViewGroup?,
                 ): View {
                     val item = visible.get(p)
-                    val card = MaterialCardView(this@LicensesActivity)
+                    val card = MaterialCardView(this@LicensesActivity).apply {
+                        cardElevation = 0f
+                        strokeWidth = 0
+                        radius = dp(20).toFloat()
+                    }
                     val body = LinearLayout(this@LicensesActivity)
                     body.setOrientation(LinearLayout.VERTICAL)
                     body.setPadding(dp(20), dp(16), dp(20), dp(16))
@@ -268,7 +288,7 @@ class LicensesActivity : AppCompatActivity() {
         val body = text(readOrError(item.asset), false)
         body.setId(R.id.license_text)
         body.setTextIsSelectable(true)
-        body.setTextSize(14f)
+        body.setTextSize(15f)
         body.setLineSpacing(dp(4).toFloat(), 1f)
         body.setPadding(0, dp(16), 0, dp(24))
         license.addView(body)
