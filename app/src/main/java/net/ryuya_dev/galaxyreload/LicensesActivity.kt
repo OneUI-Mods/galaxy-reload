@@ -121,16 +121,13 @@ class LicensesActivity : AppCompatActivity() {
             root.addView(message)
             return
         }
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    back()
-                }
-            },
-        )
+        onBackPressedDispatcher.addCallback(this, detailBack)
         val initial = library(selected)
         if (initial == null) showCatalog() else showDetail(initial, state)
+    }
+
+    private val detailBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = back()
     }
 
     private fun back() {
@@ -152,6 +149,7 @@ class LicensesActivity : AppCompatActivity() {
     }
 
     private fun showCatalog() {
+        detailBack.isEnabled = false
         detail = null
         header(getString(R.string.legal_title), getString(R.string.legal_catalog_hint))
         val field = TextInputLayout(this)
@@ -169,6 +167,7 @@ class LicensesActivity : AppCompatActivity() {
         val results = FrameLayout(this)
         list = ListView(this)
         list.setId(R.id.license_list)
+        list.setDrawSelectorOnTop(true)
         list.setDivider(ColorDrawable(Color.TRANSPARENT))
         list.setDividerHeight(dp(10))
         list.setPadding(dp(20), dp(8), dp(20), dp(20))
@@ -255,28 +254,24 @@ class LicensesActivity : AppCompatActivity() {
                     body.addView(description)
                     if (item.reference)
                         body.addView(text(getString(R.string.legal_reference_only), false))
-                    card.setOnClickListener(
-                        OnClickListener { v: View? ->
-                            rememberList()
-                            val ime =
-                                getSystemService<InputMethodManager?>(
-                                    InputMethodManager::class.java,
-                                )
-                            ime?.hideSoftInputFromWindow(root.getWindowToken(), 0)
-                            selected = item.id
-                            showDetail(item, null)
-                        },
-                    )
                     return card
                 }
             },
         )
+        list.setOnItemClickListener { _, _, position, _ ->
+            val item = visible.getOrNull(position) ?: return@setOnItemClickListener
+            rememberList()
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken, 0)
+            selected = item.id
+            showDetail(item, null)
+        }
     }
 
     private fun showDetail(
         item: LicensesActivity.Library,
         saved: Bundle?,
     ) {
+        detailBack.isEnabled = !direct
         header(title(item), version(item))
         val detail = SettingsTabs(this, root, saved)
         this.detail = detail
