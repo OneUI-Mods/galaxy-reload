@@ -26,8 +26,16 @@ internal object ReloadContract {
     private const val BUNDLE = "android.os.Bundle"
     private const val POWER = "android.os.PowerManager"
 
-    private data class MethodSpec(val owner: String, val name: String, val returns: String,
-                                  val params: List<String> = emptyList())
+    private data class MethodSpec(
+        val owner: String,
+        val name: String,
+        val returns: String,
+        val params: List<String> = emptyList(),
+        val namePrefix: Boolean = false,
+    ) {
+        fun matchesName(actual: String): Boolean =
+            if (namePrefix) actual == name || actual.startsWith("$name\$") else actual == name
+    }
     private data class FieldSpec(val owner: String, val name: String, val type: String)
 
     private val methods = listOf(
@@ -35,7 +43,7 @@ internal object ReloadContract {
         MethodSpec(MEDIATOR, "doKeyguardLocked", "boolean", listOf(BUNDLE, "boolean", "boolean")),
         MethodSpec(MEDIATOR, "onStartedGoingToSleep", "void", listOf("int")),
         MethodSpec(MEDIATOR, "onKeyguardExitFinished", "void", listOf("java.lang.String")),
-        MethodSpec(MEDIATOR, "showKeyguard$1", "void", listOf(BUNDLE)),
+        MethodSpec(MEDIATOR, "showKeyguard", "void", listOf(BUNDLE), namePrefix = true),
         MethodSpec(CONTROLLER, "hide", "void", listOf("long", "long")),
         MethodSpec(SEC_MONITOR, "isForcedLock", "boolean"),
         MethodSpec(MONITOR, "isSimPinSecure", "boolean"),
@@ -63,7 +71,7 @@ internal object ReloadContract {
                 .distinct().associateWith { bridge.getClassData(it) }
             classes[SEC_MONITOR]?.superClass?.name == MONITOR && methods.all { spec ->
                 classes[spec.owner]?.methods?.count {
-                    it.name == spec.name && it.paramTypeNames == spec.params &&
+                    spec.matchesName(it.name) && it.paramTypeNames == spec.params &&
                         it.returnTypeName == spec.returns && !Modifier.isStatic(it.modifiers)
                 } == 1
             } && fields.all { spec ->
@@ -83,8 +91,19 @@ internal object ReloadContract {
         }
         check(type(SEC_MONITOR).superclass == type(MONITOR))
         val boundMethods = methods.associate { spec ->
-            val method = type(spec.owner).getDeclaredMethod(spec.name, *spec.params.map(::type).toTypedArray())
-            check(method.returnType.name == spec.returns && !Modifier.isStatic(method.modifiers))
+            val paramTypes = spec.params.map(::type)
+            val method = if (spec.namePrefix) {
+                type(spec.owner).declaredMethods.single { candidate ->
+                    spec.matchesName(candidate.name) &&
+                        candidate.parameterTypes.toList() == paramTypes &&
+                        candidate.returnType.name == spec.returns &&
+                        !Modifier.isStatic(candidate.modifiers)
+                }
+            } else {
+                type(spec.owner).getDeclaredMethod(spec.name, *paramTypes.toTypedArray()).also {
+                    check(it.returnType.name == spec.returns && !Modifier.isStatic(it.modifiers))
+                }
+            }
             method.isAccessible = true
             spec.name to method
         }

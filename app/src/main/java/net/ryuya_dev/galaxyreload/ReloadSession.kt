@@ -313,7 +313,7 @@ internal class ReloadSession(
             main.post(
                 Runnable {
                     try {
-                        contract.call(owner, "showKeyguard$1", null as Any?)
+                        contract.call(owner, "showKeyguard", null as Any?)
                     } catch (error: Throwable) {
                         Log.w(TAG, "Could not restore the native lockscreen", error)
                     }
