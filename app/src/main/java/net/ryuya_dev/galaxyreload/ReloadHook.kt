@@ -17,10 +17,15 @@ class ReloadHook : XposedModule() {
     private val hostAttached = AtomicBoolean()
 
     override fun onPackageReady(param: PackageReadyParam) {
-        if (!param.isFirstPackage || param.packageName != SYSTEM_UI ||
+        if (!param.isFirstPackage) return
+        if (param.packageName != SYSTEM_UI ||
             Application.getProcessName() != SYSTEM_UI || Process.myUid() / 100_000 != 0 ||
             !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT, Build.MANUFACTURER)
-        ) return
+        ) {
+            // 対象外の補助プロセス（:screenshot等）は即座にデタッチし、不要なDEX保持とホットリロード拒否を防ぐ。
+            detach()
+            return
+        }
         if (!bootstrapRegistered.compareAndSet(false, true)) return
 
         val bootstrap = AtomicReference<HookHandle>()
