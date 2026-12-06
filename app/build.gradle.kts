@@ -10,14 +10,15 @@ android {
         applicationId = "net.ryuya_dev.galaxyreload"
         minSdk = 36
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.2.16"
+        versionCode = 19
+        versionName = "0.2.17"
     }
     buildFeatures { buildConfig = true }
     buildTypes {
         release {
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
