@@ -6,7 +6,7 @@
 
 ## 対応環境
 
-Android 16以降のGalaxyとrootが必要です。必要なSystemUIのクラス、メソッド、フィールドを確認できる端末で動作します。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。OS更新後はDexKitで必要なクラスとメソッドを照合します。
+Android 16以降のGalaxyとrootが必要です。必要なSystemUIの構造を確認できる端末で動作し、OS更新後はDexKitと実行時照合でロック画面の引き継ぎ対象を動的に解決します。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。メインのSystemUIプロセスのみに常駐し、スクリーンショット処理などの補助プロセスは即座に切り離します。
 
 ## 使い方
 

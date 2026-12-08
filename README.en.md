@@ -6,12 +6,12 @@ Reloads SystemUI while the screen is on and the phone is already unlocked. The a
 
 ## Requirements
 
-Requires a rooted Galaxy on Android 16 or later whose SystemUI passes the required class, method, and field checks. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. Galaxy Reload uses DexKit to check the required classes and methods after firmware updates.
+Requires a rooted Galaxy on Android 16 or later whose SystemUI passes the required structure checks. After firmware updates, unlock-handoff targets are resolved dynamically with DexKit and runtime checks. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. The module stays attached only to the main SystemUI process and immediately detaches non-target helper processes (such as screenshot helpers).
 
 ## Usage
 
 1. Install the signed release APK from [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases).
-2. Open the app and grant permission in your root manager.
+2. Enable Galaxy Reload in Vector and add SystemUI to its scope. Open the app and grant permission in your root manager.
 3. Confirm that the display is on and unlocked, check status, then reload.
 
 Unlock-state handoff is refused while locked, screen-off, or requiring strong authentication. If the state changes during the operation, it is canceled. Only SystemUI is reloaded.
