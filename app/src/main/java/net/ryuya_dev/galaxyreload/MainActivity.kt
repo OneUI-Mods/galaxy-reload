@@ -177,6 +177,24 @@ class MainActivity : AppCompatActivity() {
             R.string.reload_scope,
             com.google.android.material.R.style.TextAppearance_Material3_BodySmall,
         )
+        val guardCard = card(reloadPage)
+        heading(
+            text(
+                guardCard,
+                R.string.reload_guard_title,
+                com.google.android.material.R.style.TextAppearance_Material3_TitleMedium,
+            ),
+        )
+        val guardStatus =
+            live(
+                text(
+                    guardCard,
+                    R.string.reload_guard_status_unknown,
+                    com.google.android.material.R.style.TextAppearance_Material3_BodyMedium,
+                ),
+            )
+        val guardCheck = button(guardCard, R.string.reload_guard_check, outlined = true)
+        val guardReset = button(guardCard, R.string.reload_guard_reset, outlined = true)
         heading(
             text(
                 commandPage,
@@ -255,6 +273,13 @@ class MainActivity : AppCompatActivity() {
         val apk = getApplicationInfo().sourceDir
         check.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "check") })
         reload.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "reload") })
+        guardCheck.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "guard-status") })
+        guardReset.setOnClickListener(
+            OnClickListener { v: View? ->
+                val epoch = GuardPreferences.incrementResetEpoch(this)
+                model.run(apk, "reset-guard $epoch")
+            },
+        )
         install.setOnClickListener(
             OnClickListener { v: View? ->
                 model.run(apk, "install-cli")
@@ -268,12 +293,27 @@ class MainActivity : AppCompatActivity() {
                 )
                 status.setText(message(value.result))
                 commandStatus.setText(message(value.result))
+                guardStatus.setText(guardMessage(value.result))
                 check.setEnabled(!value.busy)
                 reload.setEnabled(!value.busy)
+                guardCheck.setEnabled(!value.busy)
+                guardReset.setEnabled(!value.busy)
                 install.setEnabled(!value.busy)
             },
         )
         pages.restore()
+    }
+
+    private fun guardMessage(code: String?): Int {
+        return when (code) {
+            "GUARD_BLOCKED" -> R.string.reload_guard_status_blocked
+            "GUARD_RESET" -> R.string.reload_guard_status_reset
+            "GUARD_OK",
+            "READY",
+            "SETUP",
+            "RELOADED" -> R.string.reload_guard_status_ok
+            else -> R.string.reload_guard_status_unknown
+        }
     }
 
     private fun message(code: String?): Int {
@@ -283,6 +323,9 @@ class MainActivity : AppCompatActivity() {
             "CONTRACT_UNAVAILABLE" -> R.string.reload_status_contract_unavailable
             "RELOADED" -> R.string.reload_status_done
             "INSTALLED" -> R.string.reload_status_cli
+            "GUARD_BLOCKED" -> R.string.reload_guard_status_blocked
+            "GUARD_RESET" -> R.string.reload_guard_status_reset
+            "GUARD_OK" -> R.string.reload_guard_status_ok
             "WAITING" -> R.string.reload_root_waiting
             "ROOT_REQUIRED" -> R.string.reload_root_denied
             "TIMEOUT" -> R.string.reload_root_timeout

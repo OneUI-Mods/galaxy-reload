@@ -9,9 +9,11 @@ import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+/** SystemUI プロセスへのアタッチを監視し、CrashGuard 判定後に ReloadSession を組み込むフック本体。 */
 class ReloadHook : XposedModule() {
     private val bootstrapRegistered = AtomicBoolean()
     private val hostAttached = AtomicBoolean()
@@ -20,7 +22,7 @@ class ReloadHook : XposedModule() {
         if (!param.isFirstPackage) return
         if (param.packageName != SYSTEM_UI ||
             Application.getProcessName() != SYSTEM_UI || Process.myUid() / 100_000 != 0 ||
-            !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT, Build.MANUFACTURER)
+            !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT)
         ) {
             // 対象外の補助プロセス（:screenshot等）は即座にデタッチし、不要なDEX保持とホットリロード拒否を防ぐ。
             detach()
@@ -53,10 +55,48 @@ class ReloadHook : XposedModule() {
     }
 
     private fun installHost(host: Application) {
+        val guard = SystemUiCrashGuard.forContext(host)
+        val hostVersion = SystemUiCrashGuard.readSystemUiVersionCode(host)
+        val moduleVersion = BuildConfig.VERSION_CODE
+        val fingerprint = Build.FINGERPRINT
+
+        val decision = runCatching {
+            val exits = SystemUiCrashGuard.collectHistoricalExits(host)
+            guard.evaluateBeforeInstall(moduleVersion, hostVersion, fingerprint, exits)
+        }.getOrElse { error ->
+            Log.w(TAG, "CrashGuard evaluation unavailable, continuing safely", error)
+            SystemUiCrashGuard.Decision(
+                allowed = true,
+                blocked = false,
+                crashCount = 0,
+                resetEpoch = 0L,
+            )
+        }
+
+        if (!decision.allowed) {
+            runCatching {
+                val deFiles = host.createDeviceProtectedStorageContext().filesDir.toPath()
+                Files.deleteIfExists(deFiles.resolve(ReloadTicket.SUPPORT))
+            }
+            Log.w(
+                TAG,
+                "SYSTEMUI_CRASH_GUARD_BLOCKED crashes=${decision.crashCount} version=$moduleVersion",
+            )
+            return
+        }
+
         try {
-            // Resource lookups can deliver another package-ready callback with a different loader.
+            // リソース参照などで別 ClassLoader によるコールバックが来る場合があるため、ホストの ClassLoader で契約を検証する。
             val contract = ReloadContract.bind(host.classLoader)
-            ReloadSession(this, contract, host).install()
+            runCatching {
+                guard.markSessionStarted(
+                    pid = Process.myPid(),
+                    moduleVersion = moduleVersion,
+                    hostVersion = hostVersion,
+                    fingerprint = fingerprint,
+                )
+            }.onFailure { Log.w(TAG, "CrashGuard session start record skipped", it) }
+            ReloadSession(this, contract, host, guard).install()
         } catch (error: Exception) {
             Log.w(TAG, "SystemUI contract unavailable", error)
         } catch (error: LinkageError) {

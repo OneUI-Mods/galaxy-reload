@@ -26,11 +26,12 @@ import java.nio.file.StandardCopyOption
 import java.util.Properties
 import java.lang.Boolean as JavaBoolean
 
-/** Owns the already-unlocked handover for this SystemUI process. */
+/** この SystemUI プロセスにおけるロック解除引き継ぎセッションを管理する。 */
 internal class ReloadSession(
     private val module: ReloadHook,
     private val contract: ReloadContract.Binding,
     private val context: Context,
+    private val guard: SystemUiCrashGuard? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val hooks = mutableListOf<HookHandle>()
@@ -328,6 +329,7 @@ internal class ReloadSession(
         } catch (ignored: Throwable) {}
         hooks.clear()
         runCatching { Files.deleteIfExists(files.resolve(ReloadTicket.SUPPORT)) }
+        runCatching { guard?.markSessionStopped() }
         Log.w(TAG, "SystemUI reload session stopped", error)
     }
 

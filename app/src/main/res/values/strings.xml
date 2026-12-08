@@ -43,6 +43,13 @@
   <string name="reload_cli_check_note">To check readiness without restarting, replace the final reload with check. Requires root.</string>
   <string name="reload_status_cli">Command installed. Use the example on the Commands tab.</string>
   <string name="reload_status_cli_conflict">A different file exists at the command path, so it was left untouched.</string>
+  <string name="reload_guard_title">Crash protection</string>
+  <string name="reload_guard_status_unknown">Check status to inspect SystemUI crash protection.</string>
+  <string name="reload_guard_status_ok">Active. Hooks automatically pause if SystemUI crashes 3 times within 120 seconds.</string>
+  <string name="reload_guard_status_blocked">Paused by crash guard after repeated SystemUI crashes. Reset protection or update to resume.</string>
+  <string name="reload_guard_status_reset">Protection state reset. Reload SystemUI to re-enable hooks.</string>
+  <string name="reload_guard_check">Check protection status</string>
+  <string name="reload_guard_reset">Reset protection state</string>
   <string name="reload_requirements_title">Requirements</string>
-  <string name="reload_requirements">Requires a rooted Galaxy running Android 16 or later that passes the SystemUI compatibility check. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. The check verifies the required SystemUI classes, methods, and fields.</string>
+  <string name="reload_requirements">Requires a rooted device running Android 16 or later that passes the SystemUI compatibility check. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. The check verifies the required SystemUI classes, methods, and fields.</string>
 </resources>

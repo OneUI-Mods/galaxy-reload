@@ -31,12 +31,39 @@ class ReloadCommand {
     private lateinit var context: Context
     private var boot = 0
     private var hostUid = 0
+    private var hostVersionCode = 0L
     private lateinit var hostApk: String
     private var setupCompatible: Boolean? = null
+
+    private fun crashGuard(): SystemUiCrashGuard =
+        SystemUiCrashGuard(HOST.resolve(SystemUiCrashGuard.GUARD_DIR_NAME).toFile())
+
+    /** SystemUI の CrashGuard 保護状態を取得する。 */
+    private fun guardStatus(): String {
+        val status = crashGuard().readEffectiveStatus(
+            moduleVersion = BuildConfig.VERSION_CODE,
+            hostVersion = hostVersionCode,
+            fingerprint = Build.FINGERPRINT,
+        )
+        return if (status.blocked) "GUARD_BLOCKED" else "GUARD_OK"
+    }
+
+    /** SystemUI の CrashGuard 保護状態を手動リセットし、`resetEpoch` を更新する。 */
+    private fun resetGuard(minEpoch: Long = 0L): String {
+        crashGuard().manualReset(
+            moduleVersion = BuildConfig.VERSION_CODE,
+            hostVersion = hostVersionCode,
+            fingerprint = Build.FINGERPRINT,
+            minEpoch = minEpoch,
+            ownerUid = hostUid,
+        )
+        return "GUARD_RESET"
+    }
 
     @Throws(Exception::class)
     private fun check(): String? {
         if (!ReloadCommand.firmwareSupported()) return "UNSUPPORTED"
+        if (guardStatus() == "GUARD_BLOCKED") return "GUARD_BLOCKED"
         val unlocked = unlocked()
         if (unlocked != "OK") return unlocked
         val pid = systemUiPid()
@@ -400,16 +427,24 @@ class ReloadCommand {
                         throw SecurityException("Unexpected host")
                     tool.hostUid = host.uid
                     tool.hostApk = host.sourceDir
-                    val command =
-                        if (args.size > 1) "invalid" else if (args.size == 0) "help" else args[0]
+                    tool.hostVersionCode = SystemUiCrashGuard.readSystemUiVersionCode(tool.context)
+                    val command = when {
+                        args.isEmpty() -> "help"
+                        args.size == 1 -> args[0]
+                        args.size == 2 && args[0] == "reset-guard" -> "reset-guard"
+                        else -> "invalid"
+                    }
+                    val requestedEpoch = if (args.size == 2) args[1].toLongOrNull() ?: 0L else 0L
                     status =
                         when (command) {
                             "check" -> tool.check()
                             "reload" -> tool.reload()
                             "reload-locked" -> tool.reloadLocked()
+                            "guard-status" -> tool.guardStatus()
+                            "reset-guard" -> tool.resetGuard(requestedEpoch)
                             "install-cli" -> ReloadCommand.installCli()
                             "help" ->
-                                "USAGE: galaxy-reload check | reload | reload-locked | install-cli"
+                                "USAGE: galaxy-reload check | reload | reload-locked | guard-status | reset-guard | install-cli"
                             else -> "UNKNOWN_COMMAND"
                         }
                 }
@@ -427,6 +462,8 @@ class ReloadCommand {
                             "RELOADED",
                             "RELOADED_LOCKED",
                             "INSTALLED",
+                            "GUARD_OK",
+                            "GUARD_RESET",
                         )
                         .contains(status) || status!!.startsWith("USAGE:")
                 )
@@ -436,9 +473,7 @@ class ReloadCommand {
         }
 
         private fun firmwareSupported(): Boolean =
-            ReloadFirmware.isCandidate(
-                Build.VERSION.SDK_INT, Build.MANUFACTURER,
-            )
+            ReloadFirmware.isCandidate(Build.VERSION.SDK_INT)
 
         @Throws(Exception::class)
         private fun readBootCount(): Int {

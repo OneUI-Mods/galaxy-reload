@@ -3,17 +3,29 @@ package net.ryuya_dev.galaxyreload
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Process
+import android.system.Os
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import org.luckypray.dexkit.DexKitBridge
 
-/** The same class/member contract is checked in the stock APK and again in the loaded host. */
+/** SystemUI の APK 検証と実行時リフレクションで共通のクラス・メンバー契約を検査する。 */
 internal object ReloadContract {
+    internal const val CACHE_SCHEMA_VERSION = 1
+    private const val CACHE_FILE_NAME = "contract-cache.properties"
+    private const val CACHE_FILE_MODE = 384 // 0600
+    private const val PROP_KEY = "key"
+    private const val PROP_MATCHED = "matched"
+
     private const val MEDIATOR = "com.android.systemui.keyguard.KeyguardViewMediator"
     private const val INTERACTOR = "com.android.systemui.keyguard.domain.interactor.KeyguardInteractor"
     private const val TRANSITION = "com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor"
@@ -64,20 +76,138 @@ internal object ReloadContract {
         FieldSpec(TRANSITION, "currentKeyguardState", FLOW),
     )
 
-    fun matchesApk(module: ApplicationInfo, systemUiApk: String): Boolean {
-        loadDexKit(module)
-        return DexKitBridge.create(systemUiApk).use { bridge ->
-            val classes = (methods.map { it.owner } + fields.map { it.owner })
-                .distinct().associateWith { bridge.getClassData(it) }
-            classes[SEC_MONITOR]?.superClass?.name == MONITOR && methods.all { spec ->
-                classes[spec.owner]?.methods?.count {
-                    spec.matchesName(it.name) && it.paramTypeNames == spec.params &&
-                        it.returnTypeName == spec.returns && !Modifier.isStatic(it.modifiers)
-                } == 1
-            } && fields.all { spec ->
-                classes[spec.owner]?.fields?.count {
-                    it.name == spec.name && it.typeName == spec.type && !Modifier.isStatic(it.modifiers)
-                } == 1
+    /**
+     * SystemUI APK の `path:length:lastModified` + `moduleVersion` + `Build.FINGERPRINT` +
+     * `schemaVersion` から永続キャッシュキーを構築する。
+     */
+    internal fun buildApkCacheKey(
+        systemUiApk: String,
+        length: Long,
+        lastModified: Long,
+        moduleVersion: Int,
+        fingerprint: String,
+        schemaVersion: Int = CACHE_SCHEMA_VERSION,
+    ): String = "$schemaVersion|$moduleVersion|$fingerprint|$systemUiApk:$length:$lastModified"
+
+    /** モジュール側の読み書き可能なキャッシュファイルパスを解決する。 */
+    private fun defaultCacheFile(module: ApplicationInfo): File? {
+        val baseDir = module.deviceProtectedDataDir?.takeIf { it.isNotEmpty() }
+            ?: module.dataDir?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return File(File(baseDir, "cache"), CACHE_FILE_NAME)
+    }
+
+    /**
+     * キャッシュファイルを参照し、一致時は DexKit を起動せず結果を返す。
+     * キャッシュの読み書きに失敗した場合は例外を伝播させず無キャッシュ実行へフォールバックする。
+     */
+    internal fun matchesApkCached(
+        cacheFile: File?,
+        key: String,
+        ownerUid: Int? = null,
+        scanner: () -> Boolean,
+    ): Boolean {
+        if (cacheFile != null && key.isNotEmpty()) {
+            val cached = runCatching { readCache(cacheFile, key) }.getOrNull()
+            if (cached != null) return cached
+        }
+        val matched = scanner()
+        if (cacheFile != null && key.isNotEmpty()) {
+            runCatching { writeCache(cacheFile, key, matched, ownerUid) }
+        }
+        return matched
+    }
+
+    private fun readCache(cacheFile: File, expectedKey: String): Boolean? {
+        if (!cacheFile.isFile || cacheFile.length() > 8192L) return null
+        val props = Properties()
+        FileInputStream(cacheFile).use { props.load(it) }
+        if (props.getProperty(PROP_KEY) != expectedKey) return null
+        return when (props.getProperty(PROP_MATCHED)) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+    }
+
+    private fun writeCache(cacheFile: File, key: String, matched: Boolean, ownerUid: Int?) {
+        val parent = cacheFile.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+            if (ownerUid != null && ownerUid > 0) {
+                runCatching { Os.chown(parent.absolutePath, ownerUid, ownerUid) }
+            }
+        }
+        val props = Properties().apply {
+            setProperty(PROP_KEY, key)
+            setProperty(PROP_MATCHED, matched.toString())
+        }
+        val temp = File(cacheFile.parentFile, "$CACHE_FILE_NAME.tmp")
+        FileOutputStream(temp).use { output ->
+            props.store(output, "GalaxyReload Contract Cache")
+            output.flush()
+            output.fd.sync()
+        }
+        if (ownerUid != null && ownerUid > 0) {
+            runCatching { Os.chown(temp.absolutePath, ownerUid, ownerUid) }
+        }
+        runCatching { Os.chmod(temp.absolutePath, CACHE_FILE_MODE) }
+        try {
+            Files.move(
+                temp.toPath(),
+                cacheFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: UnsupportedOperationException) {
+            Files.move(
+                temp.toPath(),
+                cacheFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+        if (ownerUid != null && ownerUid > 0) {
+            runCatching { Os.chown(cacheFile.absolutePath, ownerUid, ownerUid) }
+        }
+        runCatching { Os.chmod(cacheFile.absolutePath, CACHE_FILE_MODE) }
+    }
+
+    /** SystemUI APK が必要なクラス・メソッド・フィールド契約を満たすか検証する（永続キャッシュ対応）。 */
+    fun matchesApk(
+        module: ApplicationInfo,
+        systemUiApk: String,
+        cacheFile: File? = defaultCacheFile(module),
+    ): Boolean {
+        val apkFile = File(systemUiApk)
+        val cacheKey = if (apkFile.isFile) {
+            buildApkCacheKey(
+                systemUiApk = apkFile.path,
+                length = apkFile.length(),
+                lastModified = apkFile.lastModified(),
+                moduleVersion = BuildConfig.VERSION_CODE,
+                fingerprint = Build.FINGERPRINT,
+                schemaVersion = CACHE_SCHEMA_VERSION,
+            )
+        } else {
+            ""
+        }
+        val ownerUid = module.uid.takeIf { it > 0 }
+        return matchesApkCached(cacheFile, cacheKey, ownerUid) {
+            loadDexKit(module)
+            DexKitBridge.create(systemUiApk).use { bridge ->
+                bridge.setThreadNum(2)
+                val classes = (methods.map { it.owner } + fields.map { it.owner })
+                    .distinct().associateWith { bridge.getClassData(it) }
+                classes[SEC_MONITOR]?.superClass?.name == MONITOR && methods.all { spec ->
+                    classes[spec.owner]?.methods?.count {
+                        spec.matchesName(it.name) && it.paramTypeNames == spec.params &&
+                            it.returnTypeName == spec.returns && !Modifier.isStatic(it.modifiers)
+                    } == 1
+                } && fields.all { spec ->
+                    classes[spec.owner]?.fields?.count {
+                        it.name == spec.name && it.typeName == spec.type && !Modifier.isStatic(it.modifiers)
+                    } == 1
+                }
             }
         }
     }

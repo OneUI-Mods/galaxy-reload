@@ -43,6 +43,13 @@
   <string name="reload_cli_check_note">実行せず状態だけ調べる場合は、末尾の reload を check に変えてください。rootが必要です。</string>
   <string name="reload_status_cli">コマンドを準備しました。「コマンド」タブの例を使えます。</string>
   <string name="reload_status_cli_conflict">同じ場所に別のファイルがあるため、コマンドを配置しませんでした。</string>
+  <string name="reload_guard_title">クラッシュ保護</string>
+  <string name="reload_guard_status_unknown">状態を確認すると SystemUI 保護状態を表示します。</string>
+  <string name="reload_guard_status_ok">正常動作中。120 秒以内に SystemUI が 3 回クラッシュすると自動でフックを停止します。</string>
+  <string name="reload_guard_status_blocked">SystemUI の連続クラッシュを検知したためフックを停止中です。保護状態をリセットするか更新すると再開できます。</string>
+  <string name="reload_guard_status_reset">保護状態をリセットしました。SystemUI を再読み込みするとフックが再開します。</string>
+  <string name="reload_guard_check">保護状態を確認</string>
+  <string name="reload_guard_reset">保護状態をリセット</string>
   <string name="reload_requirements_title">対応環境</string>
-  <string name="reload_requirements">Android 16以降のroot化済みGalaxyで、SystemUIの互換性チェックを通過すると利用できます。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。互換性チェックでは、必要なクラス、メソッド、フィールドを照合します。</string>
+  <string name="reload_requirements">Android 16以降のroot化済み端末で、SystemUIの互換性チェックを通過すると利用できます。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。互換性チェックでは、必要なクラス、メソッド、フィールドを照合します。</string>
 </resources>
