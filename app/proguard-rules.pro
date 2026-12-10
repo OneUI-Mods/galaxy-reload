@@ -1,14 +1,28 @@
-# Vectorはスコープ内の全プロセスへAPKのDEX全体を展開するため、
-# 難読化・最適化は無効にしたまま未到達のライブラリコードのみを除去する。
--dontobfuscate
--dontoptimize
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+# ==============================================================================
+# galaxy-reload R8 Full Mode 最適化ルール
+# ==============================================================================
 
-# モジュール本体およびリフレクション対象クラスはすべて保持する。
--keep class net.ryuya_dev.galaxyreload.** { *; }
+# 積極的なインライン化・アクセス最適化・内部パッケージ集約を有効化
+-optimizationpasses 5
+-allowaccessmodification
+-repackageclasses 'o'
 
-# libxposed API / Vector サービスおよびDexKit JNI連携クラスを保持する。
--keep class io.github.libxposed.** { *; }
+# Vector (libxposed API 102) のエントリーポイントとライフサイクルメソッドを保持
+-keep class net.ryuya_dev.galaxyreload.ReloadHook {
+    public <init>();
+    public void onPackageReady(io.github.libxposed.api.XposedModuleInterface$PackageReadyParam);
+}
+
+# /system/bin/app_process から直接起動される CLI エントリーポイントを保持
+-keep class net.ryuya_dev.galaxyreload.ReloadCommand {
+    public static void main(java.lang.String[]);
+}
+
+# DexKit JNI (libdexkit.so) から直接参照される native メソッドのみ保持
+-keepclasseswithmembers,includedescriptorclasses class org.luckypray.dexkit.** {
+    native <methods>;
+}
+
+# compileOnly 依存に対する警告抑止
 -dontwarn io.github.libxposed.**
--keep class org.luckypray.dexkit.** { *; }
 -dontwarn org.luckypray.dexkit.**
