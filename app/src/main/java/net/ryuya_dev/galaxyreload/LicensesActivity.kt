@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.DynamicColors
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.textview.MaterialTextView
@@ -61,6 +62,7 @@ class LicensesActivity : AppCompatActivity() {
     private var direct = false
 
     public override fun onCreate(state: Bundle?) {
+        DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(state)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false)
         getWindow()
