@@ -1,10 +1,13 @@
 <resources>
-  <string name="legal_title">Licenses</string>
-  <string name="legal_catalog_hint">Choose a component for details</string>
+  <string name="legal_title">Open-source licenses</string>
+  <plurals name="license_reader_count">
+    <item quantity="one">%d result</item>
+    <item quantity="other">%d results</item>
+  </plurals>
   <string name="legal_search">Search libraries</string>
   <string name="legal_back">Back</string>
   <string name="legal_license_text">License</string>
-  <string name="legal_notices">Notices</string>
+  <string name="legal_notices">Attributions</string>
   <string name="legal_no_results">No matching libraries</string>
   <string name="legal_load_error">Unable to load the license file.</string>
   <string name="legal_reference_only">API reference only · not bundled</string>

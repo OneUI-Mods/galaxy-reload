@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pages: SettingsTabs
 
     public override fun onCreate(saved: Bundle?) {
-        DynamicColors.applyToActivityIfAvailable(this)
+        if (isMaterialYouEnabled(this)) DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(saved)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false)
         val root = LinearLayout(this)
@@ -255,6 +255,7 @@ class MainActivity : AppCompatActivity() {
             R.string.reload_requirements,
             com.google.android.material.R.style.TextAppearance_Material3_BodyLarge,
         )
+        addMaterialYouCard(infoPage)
         button(infoPage, R.string.legal_title, outlined = true)
             .setOnClickListener(
                 OnClickListener { v: View? ->

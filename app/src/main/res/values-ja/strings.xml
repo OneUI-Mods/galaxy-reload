@@ -1,10 +1,12 @@
 <resources>
-  <string name="legal_title">ライセンス</string>
-  <string name="legal_catalog_hint">項目を選んで詳細を表示</string>
+  <string name="legal_title">オープンソースライセンス</string>
+  <plurals name="license_reader_count">
+    <item quantity="other">検索結果 %d 件</item>
+  </plurals>
   <string name="legal_search">ライブラリを検索</string>
   <string name="legal_back">戻る</string>
   <string name="legal_license_text">ライセンス本文</string>
-  <string name="legal_notices">著作権表示</string>
+  <string name="legal_notices">帰属・通知</string>
   <string name="legal_no_results">一致するライブラリがありません</string>
   <string name="legal_load_error">ライセンスファイルを読み込めませんでした。</string>
   <string name="legal_reference_only">API参照のみ · APKへの同梱なし</string>

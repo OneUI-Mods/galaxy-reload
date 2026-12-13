@@ -1,0 +1,12 @@
+<resources>
+    <string name="material_you">Material You</string>
+    <string name="material_you_description">Match app colors to your wallpaper (uses default blue theme when off)</string>
+    <string name="material_you_unavailable">Not supported on this device; using default blue theme</string>
+    <string name="license_summary">This app and its libraries (%1$d)</string>
+    <string name="license_copied">Copied</string>
+    <string name="license_app_section">This app</string>
+    <string name="license_libraries_section">Open-source libraries</string>
+    <item type="id" name="license_details_scroll" />
+    <item type="id" name="license_body_action" />
+    <item type="id" name="license_notice_action" />
+</resources>
