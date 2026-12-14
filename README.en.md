@@ -1,50 +1,74 @@
 # Galaxy Reload
 
-[日本語](README.md) · English
+[日本語](README.md) · [English](README.en.md)
 
-Reloads SystemUI while the screen is on and the phone is already unlocked. The app's own Vector hook carries that unlocked session through the reload without changing credentials or lock settings.
+Galaxy Reload reloads only SystemUI while the screen is on and the device is unlocked. The app’s built-in Vector hook preserves the unlocked session without changing credentials or lock settings.
 
 ## Requirements
 
-Requires a rooted Galaxy on Android 16 or later whose SystemUI passes the required structure checks. After firmware updates, unlock-handoff targets are resolved dynamically with DexKit and runtime checks. In Vector with libxposed API 102, enable Galaxy Reload for SystemUI. The module stays attached only to the main SystemUI process and immediately detaches non-target helper processes (such as screenshot helpers).
+- A rooted Galaxy running Android 16 (API 36) or later (`minSdk = 36`, `targetSdk = 37`). Use the Android owner account.
+- A SystemUI build that passes the structural checks for the required classes, methods, and fields.
+- Vector with support for libxposed API 102.
 
-## Usage
+After an OS update, Galaxy Reload uses DexKit and runtime checks to dynamically identify the lock screen code needed to preserve the unlocked session. It caches the SystemUI compatibility check result.
 
-1. Install the signed release APK from [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases).
-2. Enable Galaxy Reload in Vector and add SystemUI to its scope. Open the app and grant permission in your root manager.
-3. Confirm that the display is on and unlocked, check status, then reload.
+## Installation and usage
 
-Unlock-state handoff is refused while locked, screen-off, or requiring strong authentication. If the state changes during the operation, it is canceled. Only SystemUI is reloaded.
+1. Install the signed release APK from [OneUI Mods Manager](https://github.com/OneUI-Mods/OneUIModsManager) or [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases). To update, install an APK with the same signature over the existing app.
+2. Enable Galaxy Reload in Vector and add SystemUI to its scope.
+3. Turn on the screen, unlock the device, and tap **Check root access** on the **Reload** tab in Galaxy Reload. Grant access in your root manager.
+4. Check compatibility, then tap **Reload SystemUI**.
+
+During a normal reload, Galaxy Reload refuses to carry over the unlocked session if the device is locked, the screen is off, or strong authentication is required. If any of these conditions arise during the operation, Galaxy Reload cancels the handoff. If the handoff fails, unlock the device manually.
+
+## SystemUI crash protection
+
+Galaxy Reload automatically pauses its hooks after **3 incidents within 120 seconds**, counting both SystemUI crashes and foreground “Application Not Responding” (ANR) events. Intentional reloads initiated by Galaxy Reload do not count.
+
+On the **Reload** tab, tap **Check protection status** to see whether the hooks are paused. To resume, tap **Reset protection state**, then reload SystemUI. Updating the module, SystemUI, or the OS also clears the pause automatically the next time SystemUI starts.
 
 ## Command-line use
 
-Prepare commands in the app's **Commands** tab, then run from ADB:
+On the **Commands** tab, tap **Prepare command** to create `/data/local/tmp/galaxy-reload`. The command uses the installed APK, so it continues to work after updates signed with the same key.
+
+To check readiness as root over ADB, run the following command. For other operations, replace the final `check` with a command from the table.
 
 ```sh
-adb shell su -c '/data/local/tmp/galaxy-reload check'
-adb shell su -c '/data/local/tmp/galaxy-reload reload'
+adb shell "su -c '/data/local/tmp/galaxy-reload check'"
 ```
 
-To reload only SystemUI while preserving the lock screen, explicitly run as root:
+| Command | Action |
+| --- | --- |
+| `check` | Check whether a normal reload is possible without reloading SystemUI. |
+| `reload` | Run the same checks as the app and reload SystemUI while preserving the unlocked session. |
+| `reload-locked` | Reload SystemUI while keeping the lock screen in place, without creating an unlock request. |
+| `guard-status` | Check whether crash protection has paused the hooks. |
+| `reset-guard` | Reset protection state. Hooks resume the next time SystemUI loads. |
 
-```sh
-adb shell su -c '/data/local/tmp/galaxy-reload reload-locked'
-```
+`reload-locked` requires the Android owner to have authenticated at least once since boot, with the screen now on and the device locked. If an operation is refused, check the reason shown and resolve it before retrying.
 
-`reload-locked` creates no unlock request and keeps the lock screen. It requires the screen to be on, the Android owner user, and completion of the first authentication since boot. This is separate from normal `reload` with unlock-state handoff.
+## Appearance and license viewer
 
-`check` checks state; `reload` performs the reload. The command references the installed APK, so it remains usable after same-signature app updates. If a refusal reason is shown, resolve that condition before retrying.
+The app supports Material 3 light and dark themes. On the **About** tab, toggle **Material You** to turn wallpaper-based dynamic colors on or off. The standard blue theme applies when the option is off or unavailable.
 
-## Development and licenses
+Open **Open-source licenses** on the **About** tab to view the list and details in a unified full-screen interface. Search the list by library or license name, then copy the license text from the details screen.
 
-Build instructions, architecture, and verification are in the [developer guide (Japanese)](docs/development.md). Report problems through [Issues](https://github.com/OneUI-Mods/galaxy-reload/issues), including device, OS and target-app versions, and reproduction steps.
+## APK size and memory usage
 
-See [LICENSE](LICENSE) for the app's license and the in-app or bundled third-party notices for dependencies. This is not an official Samsung app.
+The hook stays active only in the main SystemUI process. It immediately detaches from helper processes, including those that handle screenshots.
 
-[OneUI Mods app catalog](https://github.com/OneUI-Mods)
+The release APK uses R8 to shrink DEX code and resources. It includes native libraries only for `arm64-v8a` and language resources only for English (`en`) and Japanese (`ja`). These optimizations reduce APK size and the memory used by resident DEX code in the SystemUI process.
 
 ## String compatibility
 
-The previous handling of certain whitespace in license search and version display has been restored.
+License search and version display once again handle certain whitespace characters as they did in earlier versions.
 
-[Build environment / ビルド環境](docs/build-environment.md)
+## Development and licenses
+
+- See the [developer guide (Japanese)](docs/development.md) and [Build environment / ビルド環境](docs/build-environment.md) for build instructions, architecture, and verification methods.
+- Report problems through [Issues](https://github.com/OneUI-Mods/galaxy-reload/issues). Include the device model, OS and target app versions, and steps to reproduce.
+- See [LICENSE](LICENSE) for the app’s license and the in-app or bundled third-party notices for dependency licenses.
+
+Galaxy Reload is not an official Samsung app.
+
+[OneUI Mods app catalog](https://github.com/OneUI-Mods)

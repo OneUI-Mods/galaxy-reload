@@ -2,49 +2,73 @@
 
 [日本語](README.md) · [English](README.en.md)
 
-画面ON・解除済みの状態からSystemUIを再読み込みします。同じアプリのVectorフックが、認証情報やロック設定を変更せずに解除状態を引き継ぎます。
+Galaxy Reload は、画面が ON でロック解除済みのときに SystemUI だけを再読み込みします。同じアプリに組み込まれた Vector フックが、認証情報やロック設定を変更せずに解除状態を引き継ぎます。
 
 ## 対応環境
 
-Android 16以降のGalaxyとrootが必要です。必要なSystemUIの構造を確認できる端末で動作し、OS更新後はDexKitと実行時照合でロック画面の引き継ぎ対象を動的に解決します。libxposed API 102対応のVectorで、Galaxy Reloadの対象にSystemUIを追加してください。メインのSystemUIプロセスのみに常駐し、スクリーンショット処理などの補助プロセスは即座に切り離します。
+- Android 16（API 36）以降の root 化済み Galaxy（`minSdk = 36`、`targetSdk = 37`）。Android の所有者ユーザーで使用してください。
+- 必要なクラス、メソッド、フィールドの構造チェックを通過する SystemUI。
+- libxposed API 102 に対応した Vector。
 
-## 使い方
+OS 更新後は、DexKit と実行時の照合で、解除状態の引き継ぎに必要なロック画面の処理を動的に特定します。SystemUI の互換性チェック結果はキャッシュされます。
 
-1. [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases)から署名済みrelease APKをインストールします。
-2. VectorでGalaxy Reloadを有効にし、対象にSystemUIを追加します。アプリを開き、root管理アプリで権限を許可します。
-3. 端末が点灯・解除済みであることを確認し、状態確認後に再読み込みします。
+## インストールと使い方
 
-ロック中、消灯中、強制認証が必要な状態では引き継ぎません。操作中にその状態へ変わった場合も中止します。再読み込みの対象はSystemUIです。
+1. [OneUI Mods Manager](https://github.com/OneUI-Mods/OneUIModsManager) または [Releases](https://github.com/OneUI-Mods/galaxy-reload/releases) から署名済みの release APK をインストールします。更新時は同じ署名の APK を上書きインストールします。
+2. Vector で Galaxy Reload を有効にし、対象に SystemUI を追加します。
+3. 画面を ON にしてロックを解除し、Galaxy Reload の「再読み込み」タブで「root権限を確認」をタップします。root 管理アプリで権限を許可します。
+4. 対応状況を確認し、「SystemUIを再読み込み」をタップします。
+
+通常の再読み込みでは、ロック中・消灯中・強制認証が必要なときは解除状態の引き継ぎを拒否します。操作中にこれらの状態に変わった場合も引き継ぎを中止します。引き継ぎに失敗した場合は、手動でロックを解除してください。
+
+## SystemUI のクラッシュ保護
+
+SystemUI のクラッシュとフォアグラウンドでの応答停止（ANR）を **120 秒以内に合計 3 回** 検知すると、Galaxy Reload はフックを自動停止します。Galaxy Reload 自身による意図的な再読み込みは数えません。
+
+「再読み込み」タブの「保護状態を確認」で停止中かどうかを確認できます。再開するには「保護状態をリセット」をタップし、SystemUI を再読み込みします。モジュール、SystemUI、OS のいずれかを更新した場合も、次に SystemUI が起動すると停止が自動で解除されます。
 
 ## コマンドから使う
 
-アプリの「コマンド」タブでコマンドを準備すると、ADBから次を実行できます。
+「コマンド」タブで「コマンドを準備」をタップすると、`/data/local/tmp/galaxy-reload` が作成されます。インストール済みの APK を参照するため、同じ署名で更新した後もそのまま使えます。
+
+ADB から root 権限で状態を確認する例です。ほかの操作は末尾の `check` を表のコマンドに置き換えてください。
 
 ```sh
-adb shell su -c '/data/local/tmp/galaxy-reload check'
-adb shell su -c '/data/local/tmp/galaxy-reload reload'
+adb shell "su -c '/data/local/tmp/galaxy-reload check'"
 ```
 
-ロック画面を保持してSystemUIだけ読み込み直す場合は、rootから明示的に次を実行します。
+| コマンド | 動作 |
+| --- | --- |
+| `check` | SystemUI を再読み込みせずに、通常の再読み込みが可能か確認します。 |
+| `reload` | アプリと同じ事前確認を行い、解除状態を引き継いで SystemUI を再読み込みします。 |
+| `reload-locked` | 解除要求を作らず、ロック画面を維持して SystemUI を再読み込みします。 |
+| `guard-status` | クラッシュ保護によるフックの停止状態を確認します。 |
+| `reset-guard` | 保護状態をリセットします。次の SystemUI 読み込み時にフックが再開します。 |
 
-```sh
-adb shell su -c '/data/local/tmp/galaxy-reload reload-locked'
-```
+`reload-locked` は、Android の所有者ユーザーが端末の起動後に初回認証を済ませ、画面が ON でロック中のときだけ使えます。操作が拒否された場合は、表示された理由を確認し、条件を満たしてから再実行してください。
 
-`reload-locked`は解除要求を作らず、ロック画面を維持します。画面ON・Android所有者ユーザー・再起動後の初回認証済みの場合だけ使えます。通常の`reload`の解除状態引き継ぎとは別の操作です。
+## 外観とライセンス画面
 
-`check`は状態確認、`reload`は再読み込みです。コマンドはインストール済みAPKを参照するため、同じ署名のアプリ更新後も利用できます。画面に拒否理由が表示された場合は、その状態を解消してから再実行してください。
+Material 3 のライトテーマとダークテーマに対応しています。「情報」タブの「Material You」で、壁紙に合わせたダイナミックカラーをオン・オフできます。オフの場合や非対応の端末では標準のブルーテーマを使います。
 
-## 開発者向け・ライセンス
+「情報」タブの「オープンソースライセンス」では、一覧と詳細を統一した全画面 UI で表示します。一覧でライブラリ名やライセンス名を検索し、詳細画面で本文をコピーできます。
 
-ビルド、内部構造、検証方法は[開発者向けガイド](docs/development.md)に分けています。不具合報告は[Issues](https://github.com/OneUI-Mods/galaxy-reload/issues)へ、端末・OS・対象アプリの版と再現手順を添えてください。
+## APK サイズとメモリ使用量
 
-本体のライセンスは[LICENSE](LICENSE)、依存ライブラリの表記はアプリ内または同梱の第三者ライセンスを参照してください。Samsungの公式アプリではありません。
+フックはメインの SystemUI プロセスにのみ常駐し、スクリーンショット処理などの補助プロセスからは即座に切り離されます。
 
-[OneUI Modsのアプリ一覧](https://github.com/OneUI-Mods)
+release APK では R8 で DEX とリソースを縮小し、ネイティブライブラリを `arm64-v8a`、言語リソースを英語（`en`）と日本語（`ja`）に限定しています。これにより、APK サイズと SystemUI プロセスに常駐する DEX のメモリ使用量を削減します。
 
 ## 文字列の互換性
 
-ライセンス一覧の検索・バージョン表示で、一部の空白文字の扱いを従来どおりに戻しました。
+ライセンス検索とバージョン表示では、一部の空白文字の扱いを従来の仕様に戻しました。
 
-[Build environment / ビルド環境](docs/build-environment.md)
+## 開発者向け・ライセンス
+
+- ビルド手順、内部構造、検証方法は[開発者向けガイド](docs/development.md)と [Build environment / ビルド環境](docs/build-environment.md)を参照してください。
+- 不具合は、端末名、OS と対象アプリのバージョン、再現手順を添えて [Issues](https://github.com/OneUI-Mods/galaxy-reload/issues) に報告してください。
+- アプリ本体のライセンスは [LICENSE](LICENSE)、依存ライブラリのライセンスはアプリ内または同梱の第三者ライセンスを参照してください。
+
+Galaxy Reload は Samsung の公式アプリではありません。
+
+[OneUI Mods のアプリ一覧](https://github.com/OneUI-Mods)
