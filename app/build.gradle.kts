@@ -10,8 +10,8 @@ android {
         applicationId = "net.ryuya_dev.galaxyreload"
         minSdk = 36
         targetSdk = 37
-        versionCode = 25
-        versionName = "0.2.23"
+        versionCode = 26
+        versionName = "0.2.24"
         ndk {
             // Galaxy 実機は 64bit arm64-v8a 専用のため不要 ABI（libdexkit 等）を除外して APK を軽量化
             abiFilters += "arm64-v8a"
