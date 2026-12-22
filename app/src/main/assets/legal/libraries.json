@@ -391,6 +391,14 @@
     "notice": "com.google.guava:listenablefuture:1.0\nhttps://github.com/google/guava\nCopyright belongs to the respective authors and contributors."
   },
   {
+    "id": "dev.ryuya.xposedkit:xposed-runtime-kit",
+    "title": "xposed-runtime-kit",
+    "version": "0.1.0",
+    "license": "MIT",
+    "asset": "legal/PROJECT-MIT.txt",
+    "notice": "https://github.com/Android-Mods-Tools/xposed-runtime-kit\nCopyright (c) 2026 ryuya0124"
+  },
+  {
     "id": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
     "title": "kotlin-stdlib-jdk7",
     "version": "1.8.22",

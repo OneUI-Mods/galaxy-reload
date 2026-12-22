@@ -15,6 +15,8 @@ import android.provider.Settings.Global
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import dev.ryuya.xposedkit.AutoDeoptSession
+import dev.ryuya.xposedkit.FileDeoptCacheStore
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedInterface.HookHandle
 import java.io.IOException
@@ -35,7 +37,18 @@ internal class ReloadSession(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val hooks = mutableListOf<HookHandle>()
-    private val files = context.createDeviceProtectedStorageContext().filesDir.toPath()
+    // 初回ロック解除前でも要求ファイルと解析キャッシュを利用できるようにする。
+    private val deContext = context.createDeviceProtectedStorageContext()
+    private val files = deContext.filesDir.toPath()
+    private val autoDeopt = AutoDeoptSession(
+        module = module,
+        loader = context.classLoader,
+        moduleInfo = runCatching { module.moduleApplicationInfo }.getOrNull(),
+        moduleVersion = BuildConfig.VERSION_CODE,
+        feature = "galaxy_reload_systemui",
+        logTag = TAG,
+        cacheStore = FileDeoptCacheStore(deContext.codeCacheDir),
+    )
     private val boot = Global.getInt(context.contentResolver, Global.BOOT_COUNT, -1)
     private var mediator: Any? = null
     private var ticket: ReloadTicket? = null
@@ -44,9 +57,13 @@ internal class ReloadSession(
 
     fun install() {
         try {
+            val declaringClasses = mutableSetOf<Class<*>>()
             fun hook(name: String, interceptor: io.github.libxposed.api.XposedInterface.Hooker) {
-                hooks += module.hook(contract.method(name)).setId("reload-$name")
+                val target = contract.method(name)
+                hooks += module.hook(target).setId("reload-$name")
                     .setExceptionMode(ExceptionMode.PROTECTIVE).intercept(interceptor)
+                autoDeopt.record(target)
+                declaringClasses += target.declaringClass
             }
             hook("onSystemReady") { chain ->
                 try {
@@ -78,6 +95,9 @@ internal class ReloadSession(
                 if (active) finish(true)
                 chain.proceed()
             }
+            runCatching { autoDeopt.deoptimizeClassesSync(*declaringClasses.toTypedArray()) }
+            runCatching { autoDeopt.scheduleCallGraph(context) }
+
             val support = Properties().apply {
                 setProperty("protocol", ReloadTicket.PROTOCOL.toString())
                 setProperty("pid", Process.myPid().toString())
@@ -323,6 +343,7 @@ internal class ReloadSession(
     }
 
     private fun stop(error: Throwable?) {
+        runCatching { autoDeopt.retire() }
         finish(true)
         for (hook in hooks) try {
             hook.unhook()

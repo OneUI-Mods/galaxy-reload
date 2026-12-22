@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.system.Os
+import dev.ryuya.xposedkit.CrashGuardPolicy
+import dev.ryuya.xposedkit.CrashGuardState
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -169,7 +171,23 @@ internal class SystemUiCrashGuard(
             .filter { ts -> ts > 0L && ts <= anchorMs && (anchorMs - ts) <= CRASH_WINDOW_MS }
             .sorted()
 
-        if (prunedCrashes.size >= CRASH_THRESHOLD) {
+        // スライディング窓内の対象クラッシュだけを時系列順に共通ポリシーへ渡す。
+        val scopeSignature = "$hostVersion|$fingerprint"
+        var kitState: CrashGuardState =
+            CrashGuardPolicy.evaluateHealthy(moduleVersion, scopeSignature, previous.resetEpoch)
+        for (ts in prunedCrashes) {
+            kitState = CrashGuardPolicy.evaluateBegin(
+                kitState,
+                moduleVersion,
+                scopeSignature,
+                previous.resetEpoch,
+                nowMs = ts,
+                maxStrikes = CRASH_THRESHOLD,
+                strikeWindowMs = CRASH_WINDOW_MS,
+            ).second
+        }
+
+        if (kitState.disabled) {
             val blockedState = GuardState(
                 moduleVersion = moduleVersion,
                 hostVersion = hostVersion,
@@ -423,7 +441,7 @@ internal class SystemUiCrashGuard(
         const val GUARD_FILE_NAME = "guard.properties"
         const val LOCK_FILE_NAME = "guard.lock"
         const val CRASH_WINDOW_MS = 120_000L
-        const val CRASH_THRESHOLD = 3
+        const val CRASH_THRESHOLD = CrashGuardPolicy.DEFAULT_MAX_STRIKES
 
         // ApplicationExitInfo / RunningAppProcessInfo の定数値（JVM ユニットテストでも直接参照可能）
         const val REASON_SIGNALED = 2
