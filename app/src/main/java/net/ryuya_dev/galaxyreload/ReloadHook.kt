@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import dev.ryuya.xposedkit.ProcessGuards
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
@@ -21,7 +22,13 @@ class ReloadHook : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage) return
         if (param.packageName != SYSTEM_UI ||
-            Application.getProcessName() != SYSTEM_UI || Process.myUid() / 100_000 != 0 ||
+            !ProcessGuards.isEligibleAppProcess(
+                packageName = param.packageName,
+                processName = Application.getProcessName(),
+                isFirstPackage = param.isFirstPackage,
+                requireMainProcess = true,
+            ) ||
+            Process.myUid() / 100_000 != 0 ||
             !ReloadFirmware.isCandidate(Build.VERSION.SDK_INT)
         ) {
             // 対象外の補助プロセス（:screenshot等）は即座にデタッチし、不要なDEX保持とホットリロード拒否を防ぐ。

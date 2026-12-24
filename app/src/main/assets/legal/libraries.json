@@ -393,7 +393,7 @@
   {
     "id": "dev.ryuya.xposedkit:xposed-runtime-kit",
     "title": "xposed-runtime-kit",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "license": "MIT",
     "asset": "legal/PROJECT-MIT.txt",
     "notice": "https://github.com/Android-Mods-Tools/xposed-runtime-kit\nCopyright (c) 2026 ryuya0124"

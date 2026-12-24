@@ -44,6 +44,7 @@ class ReloadCommand {
             moduleVersion = BuildConfig.VERSION_CODE,
             hostVersion = hostVersionCode,
             fingerprint = Build.FINGERPRINT,
+            ownerUid = hostUid,
         )
         return if (status.blocked) "GUARD_BLOCKED" else "GUARD_OK"
     }

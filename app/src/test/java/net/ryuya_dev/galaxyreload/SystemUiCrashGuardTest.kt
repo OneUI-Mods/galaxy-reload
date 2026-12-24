@@ -69,6 +69,15 @@ class SystemUiCrashGuardTest {
     @Test
     fun blocksAfterThreeQualifyingCrashesWithin120SecondsAfterSessionStart() {
         val dir = File(tempFolder.root, SystemUiCrashGuard.GUARD_DIR_NAME)
+        triggerThreeCrashes(dir)
+
+        // 別インスタンスからの読み込みでもブロック維持
+        val status = SystemUiCrashGuard(dir).readEffectiveStatus(21, 3600L, "fp-1")
+        assertTrue(status.blocked)
+        assertEquals(3, status.crashCount)
+    }
+
+    private fun triggerThreeCrashes(dir: File) {
         val guard = SystemUiCrashGuard(dir)
         val exits = mutableListOf<SystemUiCrashGuard.ExitRecord>()
 
@@ -120,11 +129,43 @@ class SystemUiCrashGuardTest {
         assertFalse(d4.allowed)
         assertTrue(d4.blocked)
         assertEquals(3, d4.crashCount)
+    }
 
-        // 別インスタンスからの読み込みでもブロック維持
-        val status = SystemUiCrashGuard(dir).readEffectiveStatus(21, 3600L, "fp-1")
-        assertTrue(status.blocked)
-        assertEquals(3, status.crashCount)
+    @Test
+    fun readingBlockedStateDoesNotRecreateMissingLock() {
+        val dir = File(tempFolder.root, SystemUiCrashGuard.GUARD_DIR_NAME)
+        triggerThreeCrashes(dir)
+        val guard = SystemUiCrashGuard(dir)
+        val lockFile = File(dir, SystemUiCrashGuard.LOCK_FILE_NAME)
+        assertTrue(File(dir, SystemUiCrashGuard.GUARD_FILE_NAME).isFile)
+        assertTrue(lockFile.delete())
+        val expected = SystemUiCrashGuard.EffectiveStatus(true, 3, 0L, 71_000L)
+        for (ownerUid in listOf(null, 1000)) {
+            assertEquals(expected, guard.readEffectiveStatus(21, 3600L, "fp-1", ownerUid = ownerUid))
+            assertFalse(lockFile.exists())
+            assertTrue(guard.readState(ownerUid).blocked)
+            assertFalse(lockFile.exists())
+        }
+    }
+
+    @Test
+    fun readingBlockedStateWithHostUidUsesExistingLock() {
+        val dir = File(tempFolder.root, SystemUiCrashGuard.GUARD_DIR_NAME)
+        triggerThreeCrashes(dir)
+        val lockFile = File(dir, SystemUiCrashGuard.LOCK_FILE_NAME)
+        assertTrue(lockFile.isFile)
+        val status = SystemUiCrashGuard(dir).readEffectiveStatus(21, 3600L, "fp-1", ownerUid = 1000)
+        assertEquals(SystemUiCrashGuard.EffectiveStatus(true, 3, 0L, 71_000L), status)
+        assertTrue(lockFile.isFile)
+    }
+
+    @Test
+    fun readingUninitializedStateDoesNotCreateGuardDirectory() {
+        val dir = File(tempFolder.root, SystemUiCrashGuard.GUARD_DIR_NAME)
+        val guard = SystemUiCrashGuard(dir)
+        assertEquals(SystemUiCrashGuard.GuardState(), guard.readState())
+        assertFalse(guard.readEffectiveStatus(21, 3600L, "fp-1", ownerUid = 1000).blocked)
+        assertFalse(dir.exists())
     }
 
     @Test

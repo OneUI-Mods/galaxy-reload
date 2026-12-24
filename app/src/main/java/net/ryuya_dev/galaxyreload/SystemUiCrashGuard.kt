@@ -273,13 +273,9 @@ internal class SystemUiCrashGuard(
         moduleVersion: Int,
         hostVersion: Long,
         fingerprint: String,
+        ownerUid: Int? = null,
     ): EffectiveStatus {
-        val state = if (stateFile.isFile) {
-            runCatching { withLock(ownerUid = null) { readStateLocked() } }
-                .getOrElse { readStateLocked() }
-        } else {
-            GuardState()
-        }
+        val state = readState(ownerUid)
         val versionChanged = state.moduleVersion != 0 && (
             state.moduleVersion != moduleVersion ||
                 state.hostVersion != hostVersion ||
@@ -333,8 +329,22 @@ internal class SystemUiCrashGuard(
         nextEpoch
     }
 
-    /** 永続状態を読み取る（テスト・診断用）。 */
-    fun readState(): GuardState = withLock(ownerUid = null) { readStateLocked() }
+    /** root からの照会で SystemUI が開けないロックファイルを作らない。 */
+    fun readState(ownerUid: Int? = null): GuardState {
+        if (!stateFile.isFile) return GuardState()
+        // ロックがない場合や取得できない場合も、原子的に置換される状態ファイルを直接読める。
+        if (!lockFile.isFile) return readStateLocked()
+        return runCatching { withExistingLock(ownerUid = ownerUid) { readStateLocked() } }
+            .getOrElse { readStateLocked() }
+    }
+
+    private inline fun <T> withExistingLock(ownerUid: Int?, block: () -> T): T {
+        val result = FileChannel.open(lockFile.toPath(), StandardOpenOption.WRITE).use { channel ->
+            channel.lock().use { block() }
+        }
+        if (ownerUid != null && ownerUid > 0) applyOwnershipAndMode(lockFile, ownerUid, FILE_MODE)
+        return result
+    }
 
     private inline fun <T> withLock(ownerUid: Int?, block: () -> T): T {
         if (!guardDir.exists()) {
