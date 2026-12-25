@@ -3,6 +3,7 @@ package net.ryuya_dev.galaxyreload
 import io.github.libxposed.api.XposedInterface.HookHandle
 import java.io.IOException
 import java.lang.reflect.Proxy
+import java.util.Properties
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,39 @@ class ReloadSessionStateTest {
     private val mediator = Any()
     private val ticket = ReloadTicket(1, 0, 100L, "12345678-1234-1234-1234-123456789abc")
 
+    private fun assertSessionCleared(state: ReloadSessionState) {
+        // 非稼働時はスナップショットが常に空になるため、実際に参照を解放したことも確認する。
+        fun field(name: String) = state.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(state)
+        assertNull(state.activeSnapshot())
+        assertNull(field("mediator"))
+        assertNull(field("ticket"))
+        assertEquals(0L, field("deadline"))
+    }
+
+    @Test
+    fun onlyCompletionPublishesAResultAndReleasesReferences() {
+        val results = mutableListOf<Properties>()
+        val state = ReloadSessionState { results.add(it) }
+        assertTrue(state.activate(mediator, ticket, 5000L))
+        assertTrue(results.isEmpty())
+        assertTrue(state.completeResumed(ticket, 123) {})
+        assertFalse(state.completeResumed(ticket, 123) {})
+        val result = results.single()
+        assertEquals("resumed", result.getProperty("phase"))
+        assertEquals("123", result.getProperty("pid"))
+        assertEquals(ticket, ReloadTicket.parse(result))
+        assertSessionCleared(state)
+    }
+
+    @Test
+    fun cancellationReturnsMediatorOnceWithoutPublishingAResult() {
+        val state = ReloadSessionState { error("中断した要求の結果を書き込んだ") }
+        assertTrue(state.activate(mediator, ticket, 5000L))
+        assertSame(mediator, state.finish(true) {})
+        assertNull(state.finish(true) {})
+        assertSessionCleared(state)
+    }
+
     private fun hook(onUnhook: () -> Unit): HookHandle =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(HookHandle::class.java)) { _, method, _ ->
             check(method.name == "unhook")
@@ -28,7 +62,7 @@ class ReloadSessionStateTest {
 
     @Test
     fun concurrentStopsReleaseEveryHookAndNotifyOnlyOnce() {
-        val state = ReloadSessionState()
+        val state = ReloadSessionState { error("停止時に結果を書き込んだ") }
         val unhooks = List(32) { AtomicInteger() }
         for (count in unhooks) {
             assertTrue(state.registerHook(hook { count.incrementAndGet() }))
@@ -67,9 +101,9 @@ class ReloadSessionStateTest {
         val pool = Executors.newFixedThreadPool(2)
         try {
             repeat(200) {
-                val state = ReloadSessionState()
-                assertTrue(state.activate(mediator, ticket, 5000L))
                 val writes = AtomicInteger()
+                val state = ReloadSessionState { writes.incrementAndGet() }
+                assertTrue(state.activate(mediator, ticket, 5000L))
                 val clears = AtomicInteger()
                 val start = CyclicBarrier(2)
                 val cancel = pool.submit<Any?> {
@@ -80,7 +114,7 @@ class ReloadSessionStateTest {
                     start.await(5, TimeUnit.SECONDS)
                     state.completeResumed(
                         expectedTicket = ticket,
-                        writeResult = { writes.incrementAndGet() },
+                        pid = 123,
                         clearCallbacks = { clears.incrementAndGet() },
                     )
                 }
@@ -102,13 +136,13 @@ class ReloadSessionStateTest {
 
     @Test
     fun failedResumedWriteKeepsSessionActiveForNativeLockRestoration() {
-        val state = ReloadSessionState()
-        assertTrue(state.activate(mediator, ticket, 5000L))
         val failure = IOException()
+        val state = ReloadSessionState { throw failure }
+        assertTrue(state.activate(mediator, ticket, 5000L))
         val thrown = assertThrows(IOException::class.java) {
             state.completeResumed(
                 expectedTicket = ticket,
-                writeResult = { throw failure },
+                pid = 123,
                 clearCallbacks = { error("書き込み失敗時にコールバックを消去した") },
             )
         }
@@ -123,7 +157,7 @@ class ReloadSessionStateTest {
 
     @Test
     fun stoppedSessionReleasesLateHooksAndRejectsFurtherWork() {
-        val state = ReloadSessionState()
+        val state = ReloadSessionState { error("停止後に結果を書き込んだ") }
         assertTrue(state.stop(clearCallbacks = {}) { _, _ -> })
         var unhooks = 0
         assertFalse(state.registerHook(hook { unhooks++ }))
@@ -135,14 +169,14 @@ class ReloadSessionStateTest {
 
     @Test
     fun staleTicketCannotCompleteAndStopPreservesPendingRestoration() {
-        val state = ReloadSessionState()
+        val state = ReloadSessionState { error("古い要求の完了を書き込んだ") }
         assertTrue(state.activate(mediator, ticket, 5000L))
         val stale = ticket.copy(created = 0L)
         assertFalse(state.runWhileActive(stale) { error("古い要求で処理を予約した") })
         assertFalse(
             state.completeResumed(
                 expectedTicket = stale,
-                writeResult = { error("古い要求の完了を書き込んだ") },
+                pid = 123,
                 clearCallbacks = { error("古い要求でコールバックを消去した") },
             ),
         )

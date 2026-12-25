@@ -3,11 +3,18 @@ package net.ryuya_dev.galaxyreload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** ReloadContract の APK 永続キャッシュとキー無効化・フォールバックを検証するテスト。 */
 class ReloadContractCacheTest {
@@ -48,6 +55,60 @@ class ReloadContractCacheTest {
         assertFalse(ReloadContract.matchesApkCached(cacheFile, key2) { scanCount++; false })
         assertFalse(ReloadContract.matchesApkCached(cacheFile, key2) { scanCount++; true })
         assertEquals(2, scanCount)
+    }
+
+    @Test
+    fun simultaneousCacheMissesRunOneScanAndLeaveOtherTemporaryFilesAlone() {
+        val cacheFile = File(tempFolder.root, "contract-cache.properties")
+        val foreignTemp = tempFolder.newFile("contract-cache.properties.tmp")
+        foreignTemp.writeText("他の処理の一時ファイル")
+        val scans = AtomicInteger()
+        val start = CyclicBarrier(6)
+        val pool = Executors.newFixedThreadPool(6)
+        try {
+            val workers = List(6) {
+                pool.submit<Boolean> {
+                    start.await(5, TimeUnit.SECONDS)
+                    ReloadContract.matchesApkCached(cacheFile, "shared") {
+                        scans.incrementAndGet()
+                        false
+                    }
+                }
+            }
+            workers.forEach { assertFalse(it.get(10, TimeUnit.SECONDS)) }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertEquals(1, scans.get())
+        assertEquals("他の処理の一時ファイル", foreignTemp.readText())
+        assertTrue(File(tempFolder.root, "contract-cache.properties.lock").isFile)
+        assertEquals(listOf(foreignTemp), tempFolder.root.listFiles()!!.filter { it.extension == "tmp" })
+    }
+
+    @Test
+    fun failedReplacementCleansOnlyOwnTemporaryFileAndDoesNotRepeatScan() {
+        val destination = tempFolder.newFolder("contract-cache.properties")
+        val foreignTemp = tempFolder.newFile("contract-cache.properties.other.tmp")
+        var scans = 0
+        assertTrue(ReloadContract.matchesApkCached(destination, "key") { scans++; true })
+        assertEquals(1, scans)
+        assertTrue(destination.isDirectory)
+        assertEquals(listOf(foreignTemp), tempFolder.root.listFiles()!!.filter { it.extension == "tmp" })
+    }
+
+    @Test
+    fun scannerExceptionIsPropagatedOnceAndReleasesTheLock() {
+        val cacheFile = File(tempFolder.root, "contract-cache.properties")
+        var scans = 0
+        val failure = IOException()
+        val thrown = assertThrows(IOException::class.java) {
+            ReloadContract.matchesApkCached(cacheFile, "key") { scans++; throw failure }
+        }
+        assertSame(failure, thrown)
+        assertEquals(1, scans)
+        assertFalse(cacheFile.exists())
+        assertTrue(ReloadContract.matchesApkCached(cacheFile, "key") { true })
+        assertTrue(cacheFile.isFile)
     }
 
     @Test

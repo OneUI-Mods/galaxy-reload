@@ -20,13 +20,14 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.jvm.JvmStatic
 
-/* Root-only command entry. All targets and shell commands are fixed. */
+/** root 専用コマンドの入口。対象プロセスとシェルコマンドは固定する。 */
 class ReloadCommand {
     private lateinit var context: Context
     private var boot = 0
@@ -38,15 +39,19 @@ class ReloadCommand {
     private fun crashGuard(): SystemUiCrashGuard =
         SystemUiCrashGuard(HOST.resolve(SystemUiCrashGuard.GUARD_DIR_NAME).toFile())
 
-    /** SystemUI の CrashGuard 保護状態を取得する。 */
-    private fun guardStatus(): String {
-        val status = crashGuard().readEffectiveStatus(
+    private fun readGuardStatus(): SystemUiCrashGuard.EffectiveStatus =
+        crashGuard().readEffectiveStatus(
             moduleVersion = BuildConfig.VERSION_CODE,
             hostVersion = hostVersionCode,
             fingerprint = Build.FINGERPRINT,
             ownerUid = hostUid,
         )
-        return if (status.blocked) "GUARD_BLOCKED" else "GUARD_OK"
+
+    /** 監視記録と現在のプロセスの両方が一致するときだけサポート情報を確認する。 */
+    private fun guardStatus(): String {
+        val status = readGuardStatus()
+        val pid = if (status.status == SystemUiCrashGuard.Status.MONITORING) systemUiPid() else 0
+        return guardStatusCode(status, pid, ::hasSupport)
     }
 
     /** SystemUI の CrashGuard 保護状態を手動リセットし、`resetEpoch` を更新する。 */
@@ -64,7 +69,7 @@ class ReloadCommand {
     @Throws(Exception::class)
     private fun check(): String? {
         if (!ReloadCommand.firmwareSupported()) return "UNSUPPORTED"
-        if (guardStatus() == "GUARD_BLOCKED") return "GUARD_BLOCKED"
+        if (readGuardStatus().blocked) return "GUARD_BLOCKED"
         val unlocked = unlocked()
         if (unlocked != "OK") return unlocked
         val pid = systemUiPid()
@@ -76,7 +81,7 @@ class ReloadCommand {
         }
     }
 
-    /** Reload while retaining the native lock screen; never creates an unlock handover. */
+    /** 端末のロック画面を維持して再読み込みし、解除状態の引き継ぎ要求は作成しない。 */
     @Throws(Exception::class)
     private fun reloadLocked(): String? {
         if (!firmwareSupported()) return "UNSUPPORTED"
@@ -97,7 +102,7 @@ class ReloadCommand {
                     lockedReloadRejection()?.let {
                         return it
                     }
-                    // An interrupted normal reload must not supply a stale unlock request.
+                    // 中断された通常の再読み込みから古い解除要求を引き継がない。
                     for (name in
                         arrayOf(
                             ReloadTicket.REQUEST,
@@ -107,16 +112,17 @@ class ReloadCommand {
                     if (!isSystemUi(pid)) return "STATE_CHANGED"
                     Process.sendSignal(pid, 15)
                     val deadline = SystemClock.elapsedRealtime() + 20000
-                    var candidate = 0
+                    var candidate = pid
                     var stableSince = 0L
                     while (SystemClock.elapsedRealtime() < deadline) {
-                        val current = systemUiPid()
+                        // 同じ PID の生存と所有者は /proc で検証し、見失ったときだけ再検索する。
+                        val current = if (isSystemUi(candidate)) candidate else systemUiPid()
                         val now = SystemClock.elapsedRealtime()
                         if (current > 0 && current != pid && current == candidate) {
                             if (now - stableSince >= 3000 && lockedReloadRejection() == null)
                                 return "RELOADED_LOCKED"
                         } else {
-                            candidate = if (current != pid) current else 0
+                            candidate = current
                             stableSince = now
                         }
                         SystemClock.sleep(100)
@@ -178,8 +184,7 @@ class ReloadCommand {
                             Files.deleteIfExists(ReloadCommand.HOST.resolve(ReloadTicket.CANCEL))
                             Files.deleteIfExists(ReloadCommand.HOST.resolve(ReloadTicket.RESULT))
                             write(ReloadTicket.REQUEST, ticket.properties())
-                            // Verify again immediately before terminating the exact process from
-                            // this request.
+                            // 終了シグナルの送信直前に、要求時と同じプロセスと画面状態であることを再確認する。
                             if (
                                 unlocked() != "OK" || !isSystemUi(pid) ||
                                     (!hasSupport(pid) && !canSetUp())
@@ -190,7 +195,8 @@ class ReloadCommand {
                                 return "STATE_CHANGED"
                             }
                             Process.sendSignal(pid, 15)
-                            val deadline = SystemClock.uptimeMillis() + 10000
+                            val deadline = SystemClock.uptimeMillis() + 10_000L
+                            val completion = CompletionReader(HOST.resolve(ReloadTicket.RESULT), ticket.nonce)
                             while (SystemClock.uptimeMillis() < deadline) {
                                 if (
                                     (context
@@ -204,29 +210,46 @@ class ReloadCommand {
                                     )
                                     return "SCREEN_OFF"
                                 }
-                                val result =
-                                    ReloadCommand.read(
-                                        ReloadCommand.HOST.resolve(ReloadTicket.RESULT),
-                                    )
-                                if (
-                                    ticket.nonce.equals(result.getProperty("nonce")) &&
-                                        "resumed" == result.getProperty("phase")
-                                ) {
-                                    val next = result.getProperty("pid", "0").toInt()
-                                    if (next != pid && isSystemUi(next) && unlocked() == "OK")
-                                        return "RELOADED"
+                                val resumedPid = completion.resumedPid()
+                                if (resumedPid > 0 && resumedPid != pid && isSystemUi(resumedPid) && unlocked() == "OK") {
+                                    return "RELOADED"
                                 }
                                 SystemClock.sleep(50)
                             }
+                            authorized.set(false)
                             write(ReloadTicket.CANCEL, ticket.properties())
-                            Files.deleteIfExists(ReloadCommand.HOST.resolve(ReloadTicket.REQUEST))
-                            return "UNLOCK_NEEDED"
+                            Files.deleteIfExists(HOST.resolve(ReloadTicket.REQUEST))
+                            val currentPid = try {
+                                systemUiPid()
+                            } catch (_: IOException) {
+                                0
+                            }
+                            return timeoutResult(pid, currentPid)
                         } finally {
                             authorized.set(false)
                         }
                     }
                 }
             }
+    }
+
+    /** 旧版の中間結果を見つけても、原子的な置換まで同じファイルを再解析しない。 */
+    internal class CompletionReader(private val path: Path, private val nonce: String?) {
+        private var lastFile: Any? = null
+        private var completedPid = 0
+
+        fun resumedPid(): Int {
+            if (completedPid > 0 || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return completedPid
+            val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            val identity = attributes.fileKey() ?: attributes.lastModifiedTime()
+            if (lastFile == identity) return 0
+            lastFile = identity
+            val result = read(path)
+            if (nonce != null && nonce == result.getProperty("nonce") && result.getProperty("phase") == "resumed") {
+                completedPid = result.getProperty("pid")?.toIntOrNull()?.takeIf { it > 0 } ?: 0
+            }
+            return completedPid
+        }
     }
 
     private fun authorize(
@@ -310,27 +333,22 @@ class ReloadCommand {
         return compatible
     }
 
-    private fun hasSupport(pid: Int): Boolean {
-        val support = read(HOST.resolve(ReloadTicket.SUPPORT))
-        return ReloadTicket.PROTOCOL.toString() == support.getProperty("protocol") &&
-            boot.toString() == support.getProperty("boot") &&
-            pid.toString() == support.getProperty("pid") &&
-            Build.VERSION.SDK_INT.toString() == support.getProperty("sdk") &&
-            BuildConfig.VERSION_CODE.toString() == support.getProperty("moduleVersion")
-    }
+    private fun hasSupport(pid: Int): Boolean = matchesSupport(
+        read(HOST.resolve(ReloadTicket.SUPPORT)), pid, boot, Build.VERSION.SDK_INT, BuildConfig.VERSION_CODE,
+    )
 
     @Throws(Exception::class)
     private fun systemUiPid(): Int {
         val process = ProcessBuilder("/system/bin/pidof", "com.android.systemui").start()
         try {
-            if (!process.waitFor(2, TimeUnit.SECONDS)) return 0
+            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return 0
             val text =
                 String(
                         process.getInputStream().readNBytes(128),
                         StandardCharsets.US_ASCII,
                     )
                     .trim { it <= ' ' }
-            if (!text.matches("[1-9][0-9]{0,8}".toRegex())) return 0
+            if (!PID_PATTERN.matches(text)) return 0
             val pid = text.toInt()
             return if (isSystemUi(pid)) pid else 0
         } finally {
@@ -347,22 +365,10 @@ class ReloadCommand {
                 while (end < text.size && text[end].toInt() != 0) end++
                 if ("com.android.systemui" != String(text, 0, end, StandardCharsets.UTF_8))
                     return false
-                return Files.readAllLines(Path.of("/proc", pid.toString(), "status"))
-                    .stream()
-                    .anyMatch { line: String ->
-                        line.matches(
-                            ("Uid:\\s+" +
-                                    hostUid +
-                                    "\\s+" +
-                                    hostUid +
-                                    "\\s+" +
-                                    hostUid +
-                                    "\\s+" +
-                                    hostUid +
-                                    "\\s*")
-                                .toRegex(),
-                        )
-                    }
+                return Files.newBufferedReader(Path.of("/proc", pid.toString(), "status")).useLines { lines ->
+                    val uidLine = lines.firstOrNull { it.startsWith("Uid:") } ?: return@useLines false
+                    matchesUid(uidLine, hostUid)
+                }
             }
         } catch (missing: IOException) {
             return false
@@ -386,12 +392,49 @@ class ReloadCommand {
     }
 
     companion object {
+        private val PID_PATTERN = Regex("[1-9][0-9]{0,8}")
+        private val UID_PATTERN = Regex("""Uid:\s+([0-9]+)\s+\1\s+\1\s+\1\s*""")
+
+        internal fun matchesUid(line: String, uid: Int): Boolean =
+            UID_PATTERN.matchEntire(line)?.groupValues?.get(1)?.toIntOrNull() == uid
+
+        /** PID の検索はプロセス名と UID を照合し、特定できない場合は 0 を返す。 */
+        internal fun timeoutResult(previousPid: Int, currentPid: Int): String =
+            if (currentPid > 0 && currentPid != previousPid) "UNLOCK_NEEDED" else "RELOAD_TIMEOUT"
+
+        internal fun matchesSupport(
+            support: Properties,
+            pid: Int,
+            boot: Int,
+            sdk: Int,
+            moduleVersion: Int,
+        ): Boolean = boot >= 0 && pid > 0 &&
+            ReloadTicket.PROTOCOL.toString() == support.getProperty("protocol") &&
+            boot.toString() == support.getProperty("boot") &&
+            pid.toString() == support.getProperty("pid") &&
+            sdk.toString() == support.getProperty("sdk") &&
+            moduleVersion.toString() == support.getProperty("moduleVersion")
+
+        internal fun guardStatusCode(
+            status: SystemUiCrashGuard.EffectiveStatus,
+            currentPid: Int,
+            hasSupport: (Int) -> Boolean,
+        ): String = when (status.status) {
+            SystemUiCrashGuard.Status.MISSING -> "GUARD_MISSING"
+            SystemUiCrashGuard.Status.UNINITIALIZED -> "GUARD_UNINITIALIZED"
+            SystemUiCrashGuard.Status.STOPPED -> "GUARD_STOPPED"
+            SystemUiCrashGuard.Status.BLOCKED -> "GUARD_BLOCKED"
+            SystemUiCrashGuard.Status.MONITORING ->
+                if (currentPid > 0 && status.sessionPid == currentPid && hasSupport(currentPid)) "GUARD_OK"
+                else "GUARD_UNCONFIRMED"
+        }
+
         private val HOST = Path.of("/data/user_de/0/com.android.systemui/files")
         private val CLI = Path.of("/data/local/tmp/galaxy-reload")
         private val WRAPPER =
             """
             #!/system/bin/sh
-            # Galaxy Reload CLI protocol 1
+            # Galaxy Reload CLI protocol 1（既存コマンドの識別用）
             app_apk=${'$'}(pm path net.ryuya_dev.galaxyreload | sed -n 's/^package://p' | head -n 1)
             [ -n "${'$'}app_apk" ] || { echo APP_NOT_INSTALLED; exit 2; }
             export CLASSPATH="${'$'}app_apk"

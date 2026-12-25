@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, inspect, align and sign the release APK with a Git-excluded distribution key."""
+"""配布用 APK をビルド、検査、整列し、Git 管理外の配布鍵で署名する。"""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,6 +29,17 @@ def validate(apk, tools):
         raise RuntimeError('Refusing a test-fixture APK')
 
 
+def verify_no_v1_entries(apk):
+    with ZipFile(apk) as archive:
+        for path in archive.namelist():
+            directory, _, name = path.upper().rpartition('/')
+            if directory == 'META-INF' and (
+                name == 'MANIFEST.MF' or name.startswith('SIG-') or
+                name.endswith(('.SF', '.RSA', '.DSA', '.EC'))
+            ):
+                raise RuntimeError('Unexpected v1 signature entry: ' + path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-ref', default='HEAD')
@@ -37,6 +49,7 @@ def main():
     tools = sdk / 'build-tools/37.0.0'
     if args.check_release_apk:
         validate(args.check_release_apk.resolve(), tools)
+        verify_no_v1_entries(args.check_release_apk.resolve())
         print('Release APK validation passed')
         return
     signing = ROOT / '.signing'
@@ -60,11 +73,13 @@ def main():
     aligned = output / 'aligned-release.apk'
     apk = dist / f'GalaxyReload-{version}-release.apk'
     run(tools / 'zipalign', '-f', '-P', '16', '4', unsigned, aligned)
-    run(tools / 'apksigner', 'sign', '--ks', signing / 'release.keystore',
+    run(tools / 'apksigner', 'sign', '--v1-signing-enabled', 'false',
+        '--ks', signing / 'release.keystore',
         '--ks-key-alias', 'galaxyreload-release', '--ks-pass', 'file:' + str(signing / 'password'),
         '--out', apk, aligned)
     run(tools / 'zipalign', '-c', '-P', '16', '4', apk)
     verification = run(tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk, capture=True).stdout
+    verify_no_v1_entries(apk)
     (dist / f'GalaxyReload-{version}-signature.txt').write_text(verification)
     validate(apk, tools)
     source = dist / f'GalaxyReload-{version}-source.zip'

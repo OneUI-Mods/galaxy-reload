@@ -1,13 +1,10 @@
 package net.ryuya_dev.galaxyreload
 
 import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Build
 import android.system.Os
 import dev.ryuya.xposedkit.CrashGuardPolicy
-import dev.ryuya.xposedkit.CrashGuardState
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -48,13 +45,18 @@ internal class SystemUiCrashGuard(
         val autoCleared: Boolean = false,
     )
 
-    /** 現在の保護状態スナップショット（CLI・UI 表示用）。 */
+    /** 監視記録だけではフックの稼働は確定しない。照会時に現在の PID とサポート情報も検証する。 */
+    enum class Status { MISSING, UNINITIALIZED, STOPPED, MONITORING, BLOCKED }
+
     data class EffectiveStatus(
-        val blocked: Boolean,
-        val crashCount: Int,
-        val resetEpoch: Long,
-        val blockedAtMs: Long,
-    )
+        val status: Status,
+        val crashCount: Int = 0,
+        val resetEpoch: Long = 0L,
+        val blockedAtMs: Long = 0L,
+        val sessionPid: Int = 0,
+    ) {
+        val blocked: Boolean get() = status == Status.BLOCKED
+    }
 
     /** 永続化ファイルに保持する内部状態。 */
     data class GuardState(
@@ -70,230 +72,124 @@ internal class SystemUiCrashGuard(
         val lastProcessedExitMs: Long = 0L,
         val lastProcessedExitPid: Int = 0,
         val crashTimestamps: List<Long> = emptyList(),
-    )
+    ) {
+        fun matches(moduleVersion: Int, hostVersion: Long, fingerprint: String): Boolean =
+            this.moduleVersion > 0 && this.moduleVersion == moduleVersion &&
+                this.hostVersion == hostVersion && this.fingerprint == fingerprint
+    }
 
     private val stateFile: File get() = File(guardDir, GUARD_FILE_NAME)
     private val tempFile: File get() = File(guardDir, "$GUARD_FILE_NAME.tmp")
     private val lockFile: File get() = File(guardDir, LOCK_FILE_NAME)
 
-    /**
-     * `ReloadSession` を組み込む前に過去の異常終了履歴を評価し、実行可否を返す。
-     * モジュール版・SystemUI 版・`Build.FINGERPRINT` が変化している場合はブロックを自動解除する。
-     */
+    /** 前回の終了履歴を評価し、許可時は今回の監視対象も同じロック内で一度だけ保存する。 */
     fun evaluateBeforeInstall(
         moduleVersion: Int,
         hostVersion: Long,
         fingerprint: String,
         exits: List<ExitRecord>,
+        sessionPid: Int,
         nowMs: Long = System.currentTimeMillis(),
     ): Decision = withLock(ownerUid = null) {
+        require(sessionPid > 0)
         val previous = readStateLocked()
-        val versionChanged = previous.moduleVersion != 0 && (
-            previous.moduleVersion != moduleVersion ||
-                previous.hostVersion != hostVersion ||
-                previous.fingerprint != fingerprint
-            )
+        val sameVersion = previous.matches(moduleVersion, hostVersion, fingerprint)
+        if (sameVersion && previous.blocked) {
+            return@withLock Decision(false, true, previous.crashTimestamps.size, previous.resetEpoch)
+        }
 
-        val latestExit = exits.maxWithOrNull(compareBy<ExitRecord> { it.timestampMs }.thenBy { it.pid })
-        if (versionChanged) {
-            val watermarkMs = maxOf(previous.lastProcessedExitMs, latestExit?.timestampMs ?: 0L)
-            val watermarkPid = if (latestExit != null && latestExit.timestampMs >= previous.lastProcessedExitMs) {
-                latestExit.pid
-            } else {
-                previous.lastProcessedExitPid
+        val crashes = if (sameVersion) previous.crashTimestamps.toMutableList() else mutableListOf<Long>()
+        var lastExitMs = previous.lastProcessedExitMs
+        var lastExitPid = previous.lastProcessedExitPid
+        var blocked = false
+        if (!sameVersion) {
+            // 初回導入と更新時は過去の終了を計上せず、処理済みの位置だけを進める。
+            val latest = exits.maxWithOrNull(EXIT_ORDER)
+            if (latest != null && isNewerExit(latest, lastExitMs, lastExitPid)) {
+                lastExitMs = latest.timestampMs
+                lastExitPid = latest.pid
             }
-            val cleared = GuardState(
-                moduleVersion = moduleVersion,
-                hostVersion = hostVersion,
-                fingerprint = fingerprint,
-                resetEpoch = previous.resetEpoch,
-                blocked = false,
-                blockedAtMs = 0L,
-                sessionActive = false,
-                sessionPid = 0,
-                sessionStartMs = 0L,
-                lastProcessedExitMs = watermarkMs,
-                lastProcessedExitPid = watermarkPid,
-                crashTimestamps = emptyList(),
-            )
-            writeStateLocked(cleared, ownerUid = null)
-            return@withLock Decision(
-                allowed = true,
-                blocked = false,
-                crashCount = 0,
-                resetEpoch = previous.resetEpoch,
-                autoCleared = previous.blocked || previous.crashTimestamps.isNotEmpty(),
-            )
-        }
-
-        if (previous.blocked) {
-            return@withLock Decision(
-                allowed = false,
-                blocked = true,
-                crashCount = previous.crashTimestamps.size,
-                resetEpoch = previous.resetEpoch,
-            )
-        }
-
-        var nextProcessedMs = previous.lastProcessedExitMs
-        var nextProcessedPid = previous.lastProcessedExitPid
-        val combinedCrashes = previous.crashTimestamps.toMutableList()
-
-        if (previous.sessionActive && previous.sessionPid > 0) {
-            val sessionExits = exits
-                .filter { record ->
-                    record.processName == SYSTEM_UI &&
-                        record.pid == previous.sessionPid &&
-                        record.timestampMs >= previous.sessionStartMs &&
-                        isNewerExit(record, previous.lastProcessedExitMs, previous.lastProcessedExitPid)
-                }
-                .sortedWith(compareBy<ExitRecord> { it.timestampMs }.thenBy { it.pid })
-
+        } else if (previous.sessionActive && previous.sessionPid > 0) {
+            val sessionExits = exits.filter {
+                it.processName == SYSTEM_UI && it.pid == previous.sessionPid &&
+                    it.timestampMs >= previous.sessionStartMs && it.timestampMs > 0L
+            }.sortedWith(EXIT_ORDER)
             for (record in sessionExits) {
-                if (isQualifyingCrash(record)) {
-                    combinedCrashes.add(record.timestampMs)
-                }
-                if (record.timestampMs > nextProcessedMs ||
-                    (record.timestampMs == nextProcessedMs && record.pid != nextProcessedPid)
-                ) {
-                    nextProcessedMs = record.timestampMs
-                    nextProcessedPid = record.pid
+                if (!isNewerExit(record, lastExitMs, lastExitPid)) continue
+                lastExitMs = record.timestampMs
+                lastExitPid = record.pid
+                if (!isQualifyingCrash(record)) continue
+
+                // 次の起動が遅れても、異常終了した瞬間の 120 秒窓で判定する。
+                crashes.removeAll { it > record.timestampMs || record.timestampMs - it > CRASH_WINDOW_MS }
+                crashes.add(record.timestampMs)
+                if (crashes.size >= CRASH_THRESHOLD) {
+                    blocked = true
+                    break
                 }
             }
-        } else if (previous.moduleVersion == 0 && latestExit != null) {
-            // 初回導入時は導入以前の終了履歴を誤計上しないよう基準時刻だけ記録する。
-            nextProcessedMs = maxOf(nextProcessedMs, latestExit.timestampMs)
-            nextProcessedPid = latestExit.pid
         }
 
-        val anchorMs = maxOf(nowMs, combinedCrashes.maxOrNull() ?: 0L)
-        val prunedCrashes = combinedCrashes
-            .filter { ts -> ts > 0L && ts <= anchorMs && (anchorMs - ts) <= CRASH_WINDOW_MS }
-            .sorted()
-
-        // スライディング窓内の対象クラッシュだけを時系列順に共通ポリシーへ渡す。
-        val scopeSignature = "$hostVersion|$fingerprint"
-        var kitState: CrashGuardState =
-            CrashGuardPolicy.evaluateHealthy(moduleVersion, scopeSignature, previous.resetEpoch)
-        for (ts in prunedCrashes) {
-            kitState = CrashGuardPolicy.evaluateBegin(
-                kitState,
-                moduleVersion,
-                scopeSignature,
-                previous.resetEpoch,
-                nowMs = ts,
-                maxStrikes = CRASH_THRESHOLD,
-                strikeWindowMs = CRASH_WINDOW_MS,
-            ).second
-        }
-
-        if (kitState.disabled) {
-            val blockedState = GuardState(
-                moduleVersion = moduleVersion,
-                hostVersion = hostVersion,
-                fingerprint = fingerprint,
-                resetEpoch = previous.resetEpoch,
-                blocked = true,
-                blockedAtMs = nowMs,
-                sessionActive = false,
-                sessionPid = 0,
-                sessionStartMs = 0L,
-                lastProcessedExitMs = nextProcessedMs,
-                lastProcessedExitPid = nextProcessedPid,
-                crashTimestamps = prunedCrashes,
-            )
-            writeStateLocked(blockedState, ownerUid = null)
-            return@withLock Decision(
-                allowed = false,
-                blocked = true,
-                crashCount = prunedCrashes.size,
-                resetEpoch = previous.resetEpoch,
-            )
-        }
-
-        val evaluatedState = GuardState(
+        // 発動時は根拠となった履歴を保持し、未発動時だけ次の監視開始時刻まで窓を進める。
+        if (!blocked) crashes.removeAll { nowMs - it > CRASH_WINDOW_MS }
+        val updated = GuardState(
             moduleVersion = moduleVersion,
             hostVersion = hostVersion,
             fingerprint = fingerprint,
             resetEpoch = previous.resetEpoch,
-            blocked = false,
-            blockedAtMs = 0L,
-            sessionActive = false,
-            sessionPid = 0,
-            sessionStartMs = 0L,
-            lastProcessedExitMs = nextProcessedMs,
-            lastProcessedExitPid = nextProcessedPid,
-            crashTimestamps = prunedCrashes,
-        )
-        writeStateLocked(evaluatedState, ownerUid = null)
-        Decision(
-            allowed = true,
-            blocked = false,
-            crashCount = prunedCrashes.size,
-            resetEpoch = previous.resetEpoch,
-        )
-    }
-
-    /** `ReloadSession` の稼働開始を記録する。これ以降に発生した異常クラッシュのみ監視対象となる。 */
-    fun markSessionStarted(
-        pid: Int,
-        moduleVersion: Int,
-        hostVersion: Long,
-        fingerprint: String,
-        nowMs: Long = System.currentTimeMillis(),
-    ) = withLock(ownerUid = null) {
-        val current = readStateLocked()
-        if (current.blocked) return@withLock
-        val updated = current.copy(
-            moduleVersion = moduleVersion,
-            hostVersion = hostVersion,
-            fingerprint = fingerprint,
-            sessionActive = true,
-            sessionPid = pid,
-            sessionStartMs = nowMs,
+            blocked = blocked,
+            blockedAtMs = if (blocked) nowMs else 0L,
+            sessionActive = !blocked,
+            sessionPid = if (blocked) 0 else sessionPid,
+            sessionStartMs = if (blocked) 0L else nowMs,
+            lastProcessedExitMs = lastExitMs,
+            lastProcessedExitPid = lastExitPid,
+            crashTimestamps = crashes,
         )
         writeStateLocked(updated, ownerUid = null)
+        Decision(
+            allowed = !blocked,
+            blocked = blocked,
+            crashCount = crashes.size,
+            resetEpoch = updated.resetEpoch,
+            autoCleared = !sameVersion && (previous.blocked || previous.crashTimestamps.isNotEmpty()),
+        )
     }
 
-    /** `ReloadSession` が正常にフックを解除して停止した際にセッション稼働フラグを下ろす。 */
-    fun markSessionStopped() = withLock(ownerUid = null) {
+    /** 別の SystemUI が監視を引き継いでいた場合、その監視は終了させない。 */
+    fun markSessionStopped(pid: Int) = withLock(ownerUid = null) {
         val current = readStateLocked()
-        if (!current.sessionActive) return@withLock
+        if (!current.sessionActive || current.sessionPid != pid) return@withLock
         writeStateLocked(
             current.copy(sessionActive = false, sessionPid = 0, sessionStartMs = 0L),
             ownerUid = null,
         )
     }
 
-    /**
-     * 現在の保護状態を読み取る。
-     * モジュール版・SystemUI 版・`Build.FINGERPRINT` 更新後は自動的に解除済みとして返す。
-     */
+    /** 対象バージョンの監視記録がない場合は、稼働確認前の状態として返す。 */
     fun readEffectiveStatus(
         moduleVersion: Int,
         hostVersion: Long,
         fingerprint: String,
         ownerUid: Int? = null,
     ): EffectiveStatus {
+        if (!stateFile.isFile) return EffectiveStatus(Status.MISSING)
         val state = readState(ownerUid)
-        val versionChanged = state.moduleVersion != 0 && (
-            state.moduleVersion != moduleVersion ||
-                state.hostVersion != hostVersion ||
-                state.fingerprint != fingerprint
-            )
-        if (versionChanged) {
-            return EffectiveStatus(
-                blocked = false,
-                crashCount = 0,
-                resetEpoch = state.resetEpoch,
-                blockedAtMs = 0L,
-            )
+        if (!state.matches(moduleVersion, hostVersion, fingerprint)) {
+            return EffectiveStatus(Status.UNINITIALIZED, resetEpoch = state.resetEpoch)
+        }
+        val status = when {
+            state.blocked -> Status.BLOCKED
+            !state.sessionActive -> Status.STOPPED
+            state.sessionPid <= 0 || state.sessionStartMs <= 0L -> Status.UNINITIALIZED
+            else -> Status.MONITORING
         }
         return EffectiveStatus(
-            blocked = state.blocked,
+            status = status,
             crashCount = state.crashTimestamps.size,
             resetEpoch = state.resetEpoch,
             blockedAtMs = state.blockedAtMs,
+            sessionPid = if (status == Status.MONITORING) state.sessionPid else 0,
         )
     }
 
@@ -311,16 +207,16 @@ internal class SystemUiCrashGuard(
     ): Long = withLock(ownerUid = ownerUid) {
         val current = readStateLocked()
         val nextEpoch = maxOf(current.resetEpoch + 1L, minEpoch)
+        val keepSession = current.matches(moduleVersion, hostVersion, fingerprint) &&
+            !current.blocked && current.sessionActive && current.sessionPid > 0
         val resetState = GuardState(
             moduleVersion = moduleVersion,
             hostVersion = hostVersion,
             fingerprint = fingerprint,
             resetEpoch = nextEpoch,
-            blocked = false,
-            blockedAtMs = 0L,
-            sessionActive = false,
-            sessionPid = 0,
-            sessionStartMs = 0L,
+            sessionActive = keepSession,
+            sessionPid = if (keepSession) current.sessionPid else 0,
+            sessionStartMs = if (keepSession) nowMs else 0L,
             lastProcessedExitMs = maxOf(current.lastProcessedExitMs, nowMs),
             lastProcessedExitPid = current.lastProcessedExitPid,
             crashTimestamps = emptyList(),
@@ -452,6 +348,7 @@ internal class SystemUiCrashGuard(
         const val LOCK_FILE_NAME = "guard.lock"
         const val CRASH_WINDOW_MS = 120_000L
         const val CRASH_THRESHOLD = CrashGuardPolicy.DEFAULT_MAX_STRIKES
+        private val EXIT_ORDER = compareBy<ExitRecord> { it.timestampMs }.thenBy { it.pid }
 
         // ApplicationExitInfo / RunningAppProcessInfo の定数値（JVM ユニットテストでも直接参照可能）
         const val REASON_SIGNALED = 2
@@ -460,8 +357,8 @@ internal class SystemUiCrashGuard(
         const val REASON_ANR = 6
         const val IMPORTANCE_FOREGROUND = 100
 
-        private const val DIR_MODE = 448 // 0700
-        private const val FILE_MODE = 384 // 0600
+        private const val DIR_MODE = 448 // 所有者のみアクセス可能（0700）
+        private const val FILE_MODE = 384 // 所有者のみ読み書き可能（0600）
 
         private const val PROP_SCHEMA = "schemaVersion"
         private const val PROP_MODULE_VERSION = "moduleVersion"
@@ -535,7 +432,9 @@ internal object GuardPreferences {
 
     internal fun incrementResetEpoch(store: SharedPreferences): Long {
         val nextEpoch = store.getLong(KEY_RESET_EPOCH, 0L) + 1L
-        store.edit().putLong(KEY_RESET_EPOCH, nextEpoch).commit()
+        check(store.edit().putLong(KEY_RESET_EPOCH, nextEpoch).commit()) {
+            "クラッシュ保護のリセット世代を保存できませんでした"
+        }
         return nextEpoch
     }
 

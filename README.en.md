@@ -42,8 +42,10 @@ adb shell "su -c '/data/local/tmp/galaxy-reload check'"
 | `check` | Check whether a normal reload is possible without reloading SystemUI. |
 | `reload` | Run the same checks as the app and reload SystemUI while preserving the unlocked session. |
 | `reload-locked` | Reload SystemUI while keeping the lock screen in place, without creating an unlock request. |
-| `guard-status` | Check whether crash protection has paused the hooks. |
-| `reset-guard` | Reset protection state. Hooks resume the next time SystemUI loads. |
+| `guard-status` | Returns `GUARD_OK` only when monitoring and hooks are confirmed in the current SystemUI process. |
+| `reset-guard` | Clear crash history and lift any pause. Active monitoring continues. Reload SystemUI to resume paused hooks. |
+
+`SETUP` from `check` confirms only the APK structure. If `reload` times out after 10 seconds, `RELOAD_TIMEOUT` means the new SystemUI process could not be confirmed. `UNLOCK_NEEDED` means the new process started but the handoff did not complete. In that case, unlock manually.
 
 `reload-locked` requires the Android owner to have authenticated at least once since boot, with the screen now on and the device locked. If an operation is refused, check the reason shown and resolve it before retrying.
 

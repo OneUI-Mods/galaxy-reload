@@ -56,7 +56,9 @@ class LicensesActivity : AppCompatActivity() {
     }
 }
 
-private data class LicenseEntry(
+internal fun licenseQuery(input: CharSequence?): String = TextCompatibility.strip(input?.toString().orEmpty())
+
+internal data class LicenseEntry(
     val id: String,
     val title: String,
     val license: String,
@@ -64,7 +66,13 @@ private data class LicenseEntry(
     val version: String = "",
     val notice: String = "",
     val reference: Boolean = false,
-)
+) {
+    val hasVersion: Boolean get() = !TextCompatibility.isBlank(version)
+
+    fun matches(query: String): Boolean =
+        query.isEmpty() || title.contains(query, ignoreCase = true) || id.contains(query, ignoreCase = true) ||
+            license.contains(query, ignoreCase = true) || version.contains(query, ignoreCase = true)
+}
 
 private class LicensePage(val activity: AppCompatActivity, detail: Boolean) {
     val toolbar = MaterialToolbar(activity)
@@ -153,7 +161,7 @@ private class LicensePage(val activity: AppCompatActivity, detail: Boolean) {
             setPadding(dp(8), dp(2), dp(8), dp(2))
         }
         addView(badge, LayoutParams(-2, -2))
-        if (item.version.isNotBlank()) {
+        if (item.hasVersion) {
             val version = label(item.version, M.style.TextAppearance_Material3_BodySmall)
             addView(version, LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             if (item.license.length > 16 || resources.configuration.fontScale > 1.4f) {
@@ -211,7 +219,7 @@ private fun LicensePage.showCatalog() {
     empty.isVisible = false
     content.addView(empty, LayoutParams(-1, -2).apply { topMargin = dp(40) })
     search?.doAfterTextChanged { input ->
-        val query = input.toString().trim()
+        val query = licenseQuery(input)
         val count = groups.sumOf { filter -> filter(query) }
         empty.isVisible = count == 0
         summary.text = if (query.isEmpty()) {
@@ -271,7 +279,7 @@ private fun LicensePage.section(title: Int, items: List<LicenseEntry>): (String)
     return { query ->
         var count = 0
         for ((item, divider, row) in rows) {
-            val matches = listOf(item.title, item.id, item.license, item.version).any { it.contains(query, true) }
+            val matches = item.matches(query)
             row.isVisible = matches
             divider.isVisible = matches && count > 0
             if (matches) count++
@@ -364,7 +372,7 @@ private fun LicensePage.showDetail(id: String?, state: Bundle?) {
         body.text = value ?: activity.getString(R.string.legal_load_error)
     }
 
-    if (item.notice.isNotBlank()) {
+    if (!TextCompatibility.isBlank(item.notice)) {
         val actions = activity.layoutInflater.inflate(R.layout.license_actions, content, false) as MaterialButtonToggleGroup
         val notice = state?.getBoolean("notice") == true
         actions.check(if (notice) R.id.license_notice_action else R.id.license_body_action)

@@ -35,7 +35,7 @@ internal data class SessionSnapshot(val mediator: Any, val ticket: ReloadTicket,
  * Binder スレッドとメインスレッドでセッションの状態遷移を直列化する。
  * SystemUI の内部ロックとの競合を避けるため、リフレクションとソケット通信は必ずロック外で行う。
  */
-internal class ReloadSessionState {
+internal class ReloadSessionState(private val writeResult: (Properties) -> Unit) {
     private val lock = Any()
     private val hookTransaction = HookTransaction()
     private var active = false
@@ -94,11 +94,14 @@ internal class ReloadSessionState {
 
     fun completeResumed(
         expectedTicket: ReloadTicket,
-        writeResult: () -> Unit,
+        pid: Int,
         clearCallbacks: () -> Unit,
     ): Boolean = runWhileActive(expectedTicket) {
         // 書き込み失敗時は呼び出し元の停止処理でロック画面を復元できるよう、稼働状態を保つ。
-        writeResult()
+        val result = expectedTicket.properties()
+        result.setProperty("phase", "resumed")
+        result.setProperty("pid", pid.toString())
+        writeResult(result)
         finishLocked(showNativeLock = false, clearCallbacks = clearCallbacks)
     }
 
@@ -109,9 +112,13 @@ internal class ReloadSessionState {
     private fun finishLocked(showNativeLock: Boolean, clearCallbacks: () -> Unit): Any? {
         // 先に終了したスレッドが予約したロック画面の復元を消さない。
         if (!active) return null
+        val restoreMediator = if (showNativeLock) mediator else null
         active = false
+        mediator = null
+        ticket = null
+        deadline = 0L
         clearCallbacks()
-        return if (showNativeLock) mediator else null
+        return restoreMediator
     }
 
     fun stop(
@@ -140,10 +147,10 @@ internal class ReloadSession(
     private val guard: SystemUiCrashGuard? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val state = ReloadSessionState()
     // 初回ロック解除前でも要求ファイルと解析キャッシュを利用できるようにする。
     private val deContext = context.createDeviceProtectedStorageContext()
     private val files = deContext.filesDir.toPath()
+    private val state = ReloadSessionState { write(ReloadTicket.RESULT, it) }
     private val autoDeopt = AutoDeoptSession(
         module = module,
         loader = context.classLoader,
@@ -276,14 +283,7 @@ internal class ReloadSession(
         }
         if (!state.activate(owner, candidate, SystemClock.uptimeMillis() + 5000)) return
         val snapshot = state.activeSnapshot() ?: return
-        if (!eligible(snapshot)) {
-            finish(true)
-            return
-        }
-        val result = candidate.properties()
-        result.setProperty("phase", "accepted")
-        result.setProperty("pid", Process.myPid().toString())
-        state.runWhileActive(candidate) { write(ReloadTicket.RESULT, result) }
+        if (!eligible(snapshot)) finish(true)
     }
 
     private fun selectedUserId(targetMediator: Any): Int {
@@ -319,12 +319,9 @@ internal class ReloadSession(
                 contract.get(snapshot.mediator, "mShowing") != true &&
                     keyguardState(snapshot.mediator) == "GONE"
             ) {
-                val result = snapshot.ticket.properties()
-                result.setProperty("phase", "resumed")
-                result.setProperty("pid", Process.myPid().toString())
                 state.completeResumed(
                     expectedTicket = snapshot.ticket,
-                    writeResult = { write(ReloadTicket.RESULT, result) },
+                    pid = Process.myPid(),
                     clearCallbacks = { main.removeCallbacksAndMessages(null) },
                 )
             } else {
@@ -416,7 +413,7 @@ internal class ReloadSession(
             if (restoreOwner != null) postRestoreNativeLock(restoreOwner)
             releaseHooks()
             runCatching { Files.deleteIfExists(files.resolve(ReloadTicket.SUPPORT)) }
-            runCatching { guard?.markSessionStopped() }
+            runCatching { guard?.markSessionStopped(Process.myPid()) }
             Log.w(TAG, "SystemUI reload session stopped", error)
         }
     }

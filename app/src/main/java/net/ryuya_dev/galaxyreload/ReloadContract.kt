@@ -11,8 +11,11 @@ import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -22,7 +25,8 @@ import org.luckypray.dexkit.DexKitBridge
 internal object ReloadContract {
     internal const val CACHE_SCHEMA_VERSION = 1
     private const val CACHE_FILE_NAME = "contract-cache.properties"
-    private const val CACHE_FILE_MODE = 384 // 0600
+    private const val CACHE_FILE_MODE = 384 // 所有者のみ読み書き可能（0600）
+    private val cacheMonitor = Any()
     private const val PROP_KEY = "key"
     private const val PROP_MATCHED = "matched"
 
@@ -92,7 +96,6 @@ internal object ReloadContract {
     /** モジュール側の読み書き可能なキャッシュファイルパスを解決する。 */
     private fun defaultCacheFile(module: ApplicationInfo): File? {
         val baseDir = module.deviceProtectedDataDir?.takeIf { it.isNotEmpty() }
-            ?: module.dataDir?.takeIf { it.isNotEmpty() }
             ?: return null
         return File(File(baseDir, "cache"), CACHE_FILE_NAME)
     }
@@ -107,15 +110,38 @@ internal object ReloadContract {
         ownerUid: Int? = null,
         scanner: () -> Boolean,
     ): Boolean {
-        if (cacheFile != null && key.isNotEmpty()) {
-            val cached = runCatching { readCache(cacheFile, key) }.getOrNull()
-            if (cached != null) return cached
+        if (cacheFile == null || key.isEmpty()) return scanner()
+        runCatching { readCache(cacheFile, key) }.getOrNull()?.let { return it }
+
+        // 同一 JVM での重複ロックを防ぎ、別プロセスの解析完了後にキャッシュを再確認する。
+        return synchronized(cacheMonitor) {
+            // 保存やロック解放に失敗しても、解析結果と解析例外はそのまま再利用する。
+            val scan by lazy(LazyThreadSafetyMode.NONE) { runCatching(scanner) }
+            try {
+                val parent = requireNotNull(cacheFile.absoluteFile.parentFile)
+                if (parent.mkdirs() && ownerUid != null && ownerUid > 0) {
+                    runCatching { Os.chown(parent.absolutePath, ownerUid, ownerUid) }
+                }
+                val lockFile = File(parent, cacheFile.name + ".lock")
+                FileChannel.open(
+                    lockFile.toPath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS,
+                ).use { channel ->
+                    channel.lock().use {
+                        setCachePermissions(lockFile, ownerUid)
+                        runCatching { readCache(cacheFile, key) }.getOrNull() ?: run {
+                            val matched = scan.getOrThrow()
+                            writeCache(cacheFile, key, matched, ownerUid)
+                            matched
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                scan.getOrThrow()
+            }
         }
-        val matched = scanner()
-        if (cacheFile != null && key.isNotEmpty()) {
-            runCatching { writeCache(cacheFile, key, matched, ownerUid) }
-        }
-        return matched
     }
 
     private fun readCache(cacheFile: File, expectedKey: String): Boolean? {
@@ -130,46 +156,31 @@ internal object ReloadContract {
         }
     }
 
-    private fun writeCache(cacheFile: File, key: String, matched: Boolean, ownerUid: Int?) {
-        val parent = cacheFile.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
-            if (ownerUid != null && ownerUid > 0) {
-                runCatching { Os.chown(parent.absolutePath, ownerUid, ownerUid) }
-            }
+    private fun setCachePermissions(file: File, ownerUid: Int?) {
+        if (ownerUid != null && ownerUid > 0) {
+            runCatching { Os.chown(file.absolutePath, ownerUid, ownerUid) }
         }
+        runCatching { Os.chmod(file.absolutePath, CACHE_FILE_MODE) }
+    }
+
+    private fun writeCache(cacheFile: File, key: String, matched: Boolean, ownerUid: Int?) {
         val props = Properties().apply {
             setProperty(PROP_KEY, key)
             setProperty(PROP_MATCHED, matched.toString())
         }
-        val temp = File(cacheFile.parentFile, "$CACHE_FILE_NAME.tmp")
-        FileOutputStream(temp).use { output ->
-            props.store(output, "GalaxyReload Contract Cache")
-            output.flush()
-            output.fd.sync()
-        }
-        if (ownerUid != null && ownerUid > 0) {
-            runCatching { Os.chown(temp.absolutePath, ownerUid, ownerUid) }
-        }
-        runCatching { Os.chmod(temp.absolutePath, CACHE_FILE_MODE) }
+        val destination = cacheFile.toPath().toAbsolutePath()
+        val temporary = Files.createTempFile(destination.parent, "${cacheFile.name}.", ".tmp")
         try {
-            Files.move(
-                temp.toPath(),
-                cacheFile.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (_: UnsupportedOperationException) {
-            Files.move(
-                temp.toPath(),
-                cacheFile.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            FileOutputStream(temporary.toFile()).use { output ->
+                props.store(output, "GalaxyReload Contract Cache")
+                output.flush()
+                output.fd.sync()
+            }
+            setCachePermissions(temporary.toFile(), ownerUid)
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
         }
-        if (ownerUid != null && ownerUid > 0) {
-            runCatching { Os.chown(cacheFile.absolutePath, ownerUid, ownerUid) }
-        }
-        runCatching { Os.chmod(cacheFile.absolutePath, CACHE_FILE_MODE) }
     }
 
     /** SystemUI APK が必要なクラス・メソッド・フィールド契約を満たすか検証する（永続キャッシュ対応）。 */

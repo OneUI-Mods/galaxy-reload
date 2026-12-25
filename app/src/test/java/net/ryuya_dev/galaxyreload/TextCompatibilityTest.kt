@@ -5,6 +5,26 @@ import org.junit.Test
 
 class TextCompatibilityTest {
     @Test
+    fun licenseSearchUsesTheDisplayedFieldsAndPreservesNonBreakingSpaces() {
+        val entry = LicenseEntry("org.example:core", "Library", "Apache-2.0", "legal/file.txt", "2.5.0")
+        for (input in listOf(" LIBRARY ", "EXAMPLE:", "\u2003apache\t", "2.5.0", "\u3000", null)) {
+            assertTrue(entry.matches(licenseQuery(input)))
+        }
+        assertFalse(entry.matches(licenseQuery("file.txt")))
+        assertTrue(entry.hasVersion)
+        assertFalse(entry.copy(version = "\t \u2003").hasVersion)
+        for (space in listOf("\u00a0", "\u2007", "\u202f")) {
+            val query = licenseQuery(" $space\t")
+            assertEquals(space, query)
+            assertFalse(entry.matches(query))
+            assertFalse(entry.matches(licenseQuery(space + "Library")))
+            val nonBreakingVersion = entry.copy(version = space)
+            assertTrue(nonBreakingVersion.hasVersion)
+            assertTrue(nonBreakingVersion.matches(query))
+        }
+    }
+
+    @Test
     fun everyBmpBoundaryRetainsTheJavaStripAndBlankContract() {
         val strip = String::class.java.getMethod("strip")
         val blank = String::class.java.getMethod("isBlank")

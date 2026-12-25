@@ -16,4 +16,6 @@ jobs:
           packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
           log-accepted-android-sdk-licenses: false
       - name: Tests, lint and release compilation
-        run: ./gradlew --max-workers=2 :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+        run: ./gradlew --max-workers=2 :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:writeRuntimeDependencyList
+      - name: Verify release license catalog
+        run: python3 tools/check_license_catalog.py

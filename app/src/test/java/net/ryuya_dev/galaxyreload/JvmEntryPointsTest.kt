@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Command/helper entry points retain their Java calling convention after migration. */
+/** 移行後もコマンドとヘルパーの入口が Java の呼び出し規約を維持していることを確認する。 */
 class JvmEntryPointsTest {
     @Test
     fun rootHelpersRemainStaticWithoutExecutingCommands() {

@@ -42,8 +42,10 @@ adb shell "su -c '/data/local/tmp/galaxy-reload check'"
 | `check` | SystemUI を再読み込みせずに、通常の再読み込みが可能か確認します。 |
 | `reload` | アプリと同じ事前確認を行い、解除状態を引き継いで SystemUI を再読み込みします。 |
 | `reload-locked` | 解除要求を作らず、ロック画面を維持して SystemUI を再読み込みします。 |
-| `guard-status` | クラッシュ保護によるフックの停止状態を確認します。 |
-| `reset-guard` | 保護状態をリセットします。次の SystemUI 読み込み時にフックが再開します。 |
+| `guard-status` | 現在の SystemUI で監視とフックの稼働を確認できた場合だけ `GUARD_OK` を返します。 |
+| `reset-guard` | クラッシュ履歴と自動停止を解除します。稼働中の監視は継続します。停止中のフックは SystemUI の再読み込みで再開します。 |
+
+`check` の `SETUP` は APK の構造だけを確認した状態です。`reload` が10秒以内に完了しなかった場合、`RELOAD_TIMEOUT` は新しい SystemUI の起動を確認できなかったことを示します。`UNLOCK_NEEDED` は起動を確認できても解除状態の引き継ぎが完了しなかったことを示します。手動でロックを解除してください。
 
 `reload-locked` は、Android の所有者ユーザーが端末の起動後に初回認証を済ませ、画面が ON でロック中のときだけ使えます。操作が拒否された場合は、表示された理由を確認し、条件を満たしてから再実行してください。
 

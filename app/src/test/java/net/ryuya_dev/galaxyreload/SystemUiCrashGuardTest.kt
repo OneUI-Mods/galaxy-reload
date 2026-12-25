@@ -3,6 +3,7 @@ package net.ryuya_dev.galaxyreload
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +15,73 @@ class SystemUiCrashGuardTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private fun crash(pid: Int, timestampMs: Long) = SystemUiCrashGuard.ExitRecord(
+        pid, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, timestampMs,
+    )
+
+    @Test
+    fun thirdCrashUsesExitTimeBeforePruningAtNextStartup() {
+        for (thirdExitMs in listOf(129_000L, 130_000L, 130_001L)) {
+            val guard = SystemUiCrashGuard(tempFolder.newFolder())
+            guard.evaluateBeforeInstall(29, 3600L, "fp", emptyList(), 101, 1_000L)
+            guard.evaluateBeforeInstall(29, 3600L, "fp", listOf(crash(101, 10_000L)), 102, 11_000L)
+            guard.evaluateBeforeInstall(29, 3600L, "fp", listOf(crash(102, 70_000L)), 103, 71_000L)
+            val decision = guard.evaluateBeforeInstall(
+                29, 3600L, "fp", listOf(crash(103, thirdExitMs)), 104, nowMs = 131_000L,
+            )
+            val shouldBlock = thirdExitMs <= 130_000L
+            assertEquals(shouldBlock, decision.blocked)
+            assertEquals(!shouldBlock, decision.allowed)
+            val saved = guard.readState()
+            assertEquals(shouldBlock, saved.blocked)
+            assertEquals(!shouldBlock, saved.sessionActive)
+            assertEquals(if (shouldBlock) 0 else 104, saved.sessionPid)
+            val history = if (shouldBlock) listOf(10_000L, 70_000L, thirdExitMs) else listOf(70_000L, thirdExitMs)
+            assertEquals(history, saved.crashTimestamps)
+        }
+    }
+
+    @Test
+    fun evaluationPersistsPreviousCrashAndNewSessionTogether() {
+        val dir = tempFolder.newFolder()
+        val guard = SystemUiCrashGuard(dir)
+        guard.evaluateBeforeInstall(29, 3600L, "fp", emptyList(), 101, 1_000L)
+        val exit = crash(101, 10_000L)
+        val decision = guard.evaluateBeforeInstall(29, 3600L, "fp", listOf(exit, exit), 102, 11_000L)
+        assertTrue(decision.allowed)
+        assertEquals(1, decision.crashCount)
+        guard.markSessionStopped(101)
+        val saved = SystemUiCrashGuard(dir).readState()
+        assertEquals(listOf(10_000L), saved.crashTimestamps)
+        assertEquals(101, saved.lastProcessedExitPid)
+        assertTrue(saved.sessionActive)
+        assertEquals(102, saved.sessionPid)
+        assertEquals(11_000L, saved.sessionStartMs)
+        val delayed = guard.evaluateBeforeInstall(29, 3600L, "fp", listOf(crash(102, 12_000L)), 103, 150_000L)
+        assertEquals(0, delayed.crashCount)
+        assertFalse(delayed.blocked)
+    }
+
+    @Test
+    fun manualResetKeepsOnlyTheCurrentVersionSessionAndCountsSubsequentExits() {
+        val guard = SystemUiCrashGuard(tempFolder.newFolder())
+        guard.evaluateBeforeInstall(29, 3600L, "fp", emptyList(), 101, 1_000L)
+        guard.evaluateBeforeInstall(29, 3600L, "fp", listOf(crash(101, 2_000L)), 102, 3_000L)
+        assertEquals(8L, guard.manualReset(29, 3600L, "fp", minEpoch = 8L, nowMs = 5_000L))
+        val reset = guard.readState()
+        assertTrue(reset.sessionActive)
+        assertEquals(102, reset.sessionPid)
+        assertEquals(5_000L, reset.sessionStartMs)
+        assertTrue(reset.crashTimestamps.isEmpty())
+        assertFalse(reset.blocked)
+        val exits = listOf(crash(102, 4_999L), crash(102, 5_001L))
+        assertEquals(1, guard.evaluateBeforeInstall(29, 3600L, "fp", exits, 103, 6_000L).crashCount)
+        assertEquals(listOf(5_001L), guard.readState().crashTimestamps)
+        guard.manualReset(29, 3600L, "new-fp", nowMs = 7_000L)
+        assertFalse(guard.readState().sessionActive)
+        assertEquals(0, guard.readState().sessionPid)
+    }
+
     @Test
     fun intentionalSignaledReloadsAndNonQualifyingExitsNeverIncrementCrashCount() {
         val dir = File(tempFolder.root, SystemUiCrashGuard.GUARD_DIR_NAME)
@@ -24,12 +92,11 @@ class SystemUiCrashGuardTest {
         for (i in 1..5) {
             val startMs = i * 2_000L
             val pid = 1000 + i
-            val decision = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = startMs)
+            val decision = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = pid, nowMs = startMs)
             assertTrue("attempt $i should be allowed", decision.allowed)
             assertFalse("attempt $i should not be blocked", decision.blocked)
             assertEquals(0, decision.crashCount)
 
-            guard.markSessionStarted(pid, 21, 3600L, "fp-1", nowMs = startMs + 10L)
             exits.add(
                 SystemUiCrashGuard.ExitRecord(
                     pid = pid,
@@ -42,7 +109,7 @@ class SystemUiCrashGuardTest {
         }
 
         // バックグラウンド ANR・補助プロセスクラッシュ・通常終了も無視される
-        guard.markSessionStarted(2000, 21, 3600L, "fp-1", nowMs = 20_000L)
+        guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 2000, nowMs = 20_000L)
         exits.add(
             SystemUiCrashGuard.ExitRecord(
                 pid = 2000,
@@ -61,7 +128,7 @@ class SystemUiCrashGuardTest {
                 timestampMs = 21_500L,
             ),
         )
-        val afterNoise = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 22_000L)
+        val afterNoise = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 2001, nowMs = 22_000L)
         assertTrue(afterNoise.allowed)
         assertEquals(0, afterNoise.crashCount)
     }
@@ -82,8 +149,7 @@ class SystemUiCrashGuardTest {
         val exits = mutableListOf<SystemUiCrashGuard.ExitRecord>()
 
         // 1 回目: REASON_CRASH
-        assertTrue(guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 1_000L).allowed)
-        guard.markSessionStarted(101, 21, 3600L, "fp-1", nowMs = 1_010L)
+        assertTrue(guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 101, nowMs = 1_000L).allowed)
         exits.add(
             SystemUiCrashGuard.ExitRecord(
                 pid = 101,
@@ -95,10 +161,9 @@ class SystemUiCrashGuardTest {
         )
 
         // 2 回目: REASON_CRASH_NATIVE
-        val d2 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 11_000L)
+        val d2 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 102, nowMs = 11_000L)
         assertTrue(d2.allowed)
         assertEquals(1, d2.crashCount)
-        guard.markSessionStarted(102, 21, 3600L, "fp-1", nowMs = 11_010L)
         exits.add(
             SystemUiCrashGuard.ExitRecord(
                 pid = 102,
@@ -110,10 +175,9 @@ class SystemUiCrashGuardTest {
         )
 
         // 3 回目: フォアグラウンド REASON_ANR
-        val d3 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 41_000L)
+        val d3 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 103, nowMs = 41_000L)
         assertTrue(d3.allowed)
         assertEquals(2, d3.crashCount)
-        guard.markSessionStarted(103, 21, 3600L, "fp-1", nowMs = 41_010L)
         exits.add(
             SystemUiCrashGuard.ExitRecord(
                 pid = 103,
@@ -125,7 +189,7 @@ class SystemUiCrashGuardTest {
         )
 
         // 120 秒以内に 3 回目のクラッシュを検知 -> blocked=true
-        val d4 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 71_000L)
+        val d4 = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 104, nowMs = 71_000L)
         assertFalse(d4.allowed)
         assertTrue(d4.blocked)
         assertEquals(3, d4.crashCount)
@@ -139,7 +203,7 @@ class SystemUiCrashGuardTest {
         val lockFile = File(dir, SystemUiCrashGuard.LOCK_FILE_NAME)
         assertTrue(File(dir, SystemUiCrashGuard.GUARD_FILE_NAME).isFile)
         assertTrue(lockFile.delete())
-        val expected = SystemUiCrashGuard.EffectiveStatus(true, 3, 0L, 71_000L)
+        val expected = SystemUiCrashGuard.EffectiveStatus(SystemUiCrashGuard.Status.BLOCKED, 3, 0L, 71_000L)
         for (ownerUid in listOf(null, 1000)) {
             assertEquals(expected, guard.readEffectiveStatus(21, 3600L, "fp-1", ownerUid = ownerUid))
             assertFalse(lockFile.exists())
@@ -155,7 +219,7 @@ class SystemUiCrashGuardTest {
         val lockFile = File(dir, SystemUiCrashGuard.LOCK_FILE_NAME)
         assertTrue(lockFile.isFile)
         val status = SystemUiCrashGuard(dir).readEffectiveStatus(21, 3600L, "fp-1", ownerUid = 1000)
-        assertEquals(SystemUiCrashGuard.EffectiveStatus(true, 3, 0L, 71_000L), status)
+        assertEquals(SystemUiCrashGuard.EffectiveStatus(SystemUiCrashGuard.Status.BLOCKED, 3, 0L, 71_000L), status)
         assertTrue(lockFile.isFile)
     }
 
@@ -175,21 +239,18 @@ class SystemUiCrashGuardTest {
         val exits = mutableListOf<SystemUiCrashGuard.ExitRecord>()
 
         // クラッシュ 1 (t=10_000)
-        guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 1_000L)
-        guard.markSessionStarted(201, 21, 3600L, "fp-1", nowMs = 1_010L)
+        guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 201, nowMs = 1_000L)
         exits.add(SystemUiCrashGuard.ExitRecord(201, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, 10_000L))
 
         // クラッシュ 2 (t=80_000)
-        assertEquals(1, guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 11_000L).crashCount)
-        guard.markSessionStarted(202, 21, 3600L, "fp-1", nowMs = 11_010L)
+        assertEquals(1, guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 202, nowMs = 11_000L).crashCount)
         exits.add(SystemUiCrashGuard.ExitRecord(202, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, 80_000L))
 
         // クラッシュ 3 (t=150_000): 1 回目 (10_000) は 120 秒超前なので窓から外れ、2 件のみでブロックしない
-        assertEquals(2, guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 81_000L).crashCount)
-        guard.markSessionStarted(203, 21, 3600L, "fp-1", nowMs = 81_010L)
+        assertEquals(2, guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 203, nowMs = 81_000L).crashCount)
         exits.add(SystemUiCrashGuard.ExitRecord(203, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, 150_000L))
 
-        val decision = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, nowMs = 151_000L)
+        val decision = guard.evaluateBeforeInstall(21, 3600L, "fp-1", exits, sessionPid = 204, nowMs = 151_000L)
         assertTrue(decision.allowed)
         assertFalse(decision.blocked)
         assertEquals(2, decision.crashCount)
@@ -206,12 +267,11 @@ class SystemUiCrashGuardTest {
             SystemUiCrashGuard.ExitRecord(51, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, 2_000L),
             SystemUiCrashGuard.ExitRecord(52, SystemUiCrashGuard.SYSTEM_UI, SystemUiCrashGuard.REASON_CRASH, 100, 3_000L),
         )
-        val initial = guard.evaluateBeforeInstall(21, 3600L, "fp-1", historical, nowMs = 5_000L)
+        val initial = guard.evaluateBeforeInstall(21, 3600L, "fp-1", historical, sessionPid = 300, nowMs = 5_000L)
         assertTrue(initial.allowed)
         assertEquals(0, initial.crashCount)
 
         // ReloadSession 稼働中 (pid=300) だが、無関係な pid=999 のクラッシュは計上しない
-        guard.markSessionStarted(300, 21, 3600L, "fp-1", nowMs = 6_000L)
         val unrelated = historical + SystemUiCrashGuard.ExitRecord(
             pid = 999,
             processName = SystemUiCrashGuard.SYSTEM_UI,
@@ -219,7 +279,7 @@ class SystemUiCrashGuardTest {
             importance = 100,
             timestampMs = 7_000L,
         )
-        val next = guard.evaluateBeforeInstall(21, 3600L, "fp-1", unrelated, nowMs = 8_000L)
+        val next = guard.evaluateBeforeInstall(21, 3600L, "fp-1", unrelated, sessionPid = 301, nowMs = 8_000L)
         assertTrue(next.allowed)
         assertEquals(0, next.crashCount)
     }
@@ -234,8 +294,7 @@ class SystemUiCrashGuardTest {
             for (i in 0 until 3) {
                 val t = baseMs + i * 5_000L
                 val pid = basePid + i
-                assertTrue(guard.evaluateBeforeInstall(moduleVersion, hostVersion, fp, exits, nowMs = t).allowed)
-                guard.markSessionStarted(pid, moduleVersion, hostVersion, fp, nowMs = t + 10L)
+                assertTrue(guard.evaluateBeforeInstall(moduleVersion, hostVersion, fp, exits, sessionPid = pid, nowMs = t).allowed)
                 exits.add(
                     SystemUiCrashGuard.ExitRecord(
                         pid = pid,
@@ -246,27 +305,27 @@ class SystemUiCrashGuardTest {
                     ),
                 )
             }
-            assertTrue(guard.evaluateBeforeInstall(moduleVersion, hostVersion, fp, exits, nowMs = baseMs + 20_000L).blocked)
+            assertTrue(guard.evaluateBeforeInstall(moduleVersion, hostVersion, fp, exits, sessionPid = basePid + 3, nowMs = baseMs + 20_000L).blocked)
         }
 
         // モジュール更新で自動解除
         blockNow(21, 3600L, "fp-1", 10_000L, 400)
         assertFalse(guard.readEffectiveStatus(22, 3600L, "fp-1").blocked)
-        val afterModule = guard.evaluateBeforeInstall(22, 3600L, "fp-1", exits, nowMs = 50_000L)
+        val afterModule = guard.evaluateBeforeInstall(22, 3600L, "fp-1", exits, sessionPid = 450, nowMs = 50_000L)
         assertTrue(afterModule.allowed)
         assertTrue(afterModule.autoCleared)
 
         // SystemUI 版更新で自動解除
         blockNow(22, 3600L, "fp-1", 100_000L, 500)
         assertFalse(guard.readEffectiveStatus(22, 3700L, "fp-1").blocked)
-        val afterHost = guard.evaluateBeforeInstall(22, 3700L, "fp-1", exits, nowMs = 150_000L)
+        val afterHost = guard.evaluateBeforeInstall(22, 3700L, "fp-1", exits, sessionPid = 550, nowMs = 150_000L)
         assertTrue(afterHost.allowed)
         assertTrue(afterHost.autoCleared)
 
         // Build.FINGERPRINT 更新で自動解除
         blockNow(22, 3700L, "fp-1", 200_000L, 600)
         assertFalse(guard.readEffectiveStatus(22, 3700L, "fp-2").blocked)
-        val afterFp = guard.evaluateBeforeInstall(22, 3700L, "fp-2", exits, nowMs = 250_000L)
+        val afterFp = guard.evaluateBeforeInstall(22, 3700L, "fp-2", exits, sessionPid = 650, nowMs = 250_000L)
         assertTrue(afterFp.allowed)
         assertTrue(afterFp.autoCleared)
 
@@ -275,9 +334,17 @@ class SystemUiCrashGuardTest {
         val epoch = guard.manualReset(22, 3700L, "fp-2", minEpoch = 1L, nowMs = 350_000L)
         assertEquals(1L, epoch)
         assertFalse(guard.readEffectiveStatus(22, 3700L, "fp-2").blocked)
-        val afterManual = guard.evaluateBeforeInstall(22, 3700L, "fp-2", exits, nowMs = 351_000L)
+        val afterManual = guard.evaluateBeforeInstall(22, 3700L, "fp-2", exits, sessionPid = 750, nowMs = 351_000L)
         assertTrue(afterManual.allowed)
         assertEquals(0, afterManual.crashCount)
+    }
+
+    @Test
+    fun failedEpochCommitDoesNotReturnAResetRequest() {
+        val prefs = RecordingSharedPreferences(commitSucceeds = false)
+        assertThrows(IllegalStateException::class.java) { GuardPreferences.incrementResetEpoch(prefs) }
+        assertEquals(1, prefs.commitCount)
+        assertEquals(0, prefs.applyCount)
     }
 
     @Test
@@ -290,7 +357,7 @@ class SystemUiCrashGuardTest {
         assertEquals(0, prefs.applyCount)
     }
 
-    private class RecordingSharedPreferences : SharedPreferences {
+    private class RecordingSharedPreferences(private val commitSucceeds: Boolean = true) : SharedPreferences {
         private val values = LinkedHashMap<String, Any?>()
         var commitCount = 0
             private set
@@ -319,9 +386,9 @@ class SystemUiCrashGuardTest {
             override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
             override fun clear() = apply { pending.clear(); values.clear() }
             override fun commit(): Boolean {
-                values.putAll(pending)
                 commitCount++
-                return true
+                if (commitSucceeds) values.putAll(pending)
+                return commitSucceeds
             }
             override fun apply() {
                 values.putAll(pending)

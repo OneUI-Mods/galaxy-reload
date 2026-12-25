@@ -31,6 +31,18 @@ import com.google.android.material.textview.MaterialTextView
 import java.util.regex.Pattern
 import kotlin.jvm.JvmRecord
 
+/** 保護状態は専用の照会結果で表示し、APK の検査や再読み込みの成否から推測しない。 */
+internal fun guardMessage(code: String): Int = when (code) {
+    "GUARD_MISSING" -> R.string.reload_guard_status_missing
+    "GUARD_UNINITIALIZED" -> R.string.reload_guard_status_uninitialized
+    "GUARD_STOPPED" -> R.string.reload_guard_status_stopped
+    "GUARD_UNCONFIRMED", "SETUP" -> R.string.reload_guard_status_unconfirmed
+    "GUARD_BLOCKED" -> R.string.reload_guard_status_blocked
+    "GUARD_RESET" -> R.string.reload_guard_status_reset
+    "GUARD_OK" -> R.string.reload_guard_status_ok
+    else -> R.string.reload_guard_status_unknown
+}
+
 class MainActivity : AppCompatActivity() {
     @JvmRecord
     data class State(
@@ -45,7 +57,7 @@ class MainActivity : AppCompatActivity() {
         val state = MutableLiveData<MainActivity.State>(MainActivity.State(false, false, "UNKNOWN"))
         private val worker = BackgroundExecutors.serial("GalaxyReloadCommands")
 
-        fun run(apk: String, action: String?) {
+        fun run(apk: String, action: () -> String) {
             val previous = state.getValue()
             if (previous != null && previous.busy) return
             val allowed = previous != null && previous.root
@@ -61,7 +73,7 @@ class MainActivity : AppCompatActivity() {
                             ("CLASSPATH=" +
                                 MainActivity.Operation.quote(apk) +
                                 " /system/bin/app_process / net.ryuya_dev.galaxyreload.ReloadCommand " +
-                                action)
+                                action())
                         val outcome = RootShell.execute(command)
                         val lines = Pattern.compile("\\R").split(outcome.text.trim())
                         result = if (lines.size == 0) "FAILED" else lines[lines.size - 1]
@@ -272,20 +284,18 @@ class MainActivity : AppCompatActivity() {
         val model =
             ViewModelProvider(this).get<MainActivity.Operation>(MainActivity.Operation::class.java)
         val apk = getApplicationInfo().sourceDir
-        check.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "check") })
-        reload.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "reload") })
-        guardCheck.setOnClickListener(OnClickListener { v: View? -> model.run(apk, "guard-status") })
-        guardReset.setOnClickListener(
-            OnClickListener { v: View? ->
-                val epoch = GuardPreferences.incrementResetEpoch(this)
-                model.run(apk, "reset-guard $epoch")
-            },
-        )
-        install.setOnClickListener(
-            OnClickListener { v: View? ->
-                model.run(apk, "install-cli")
-            },
-        )
+        val appContext = applicationContext
+        check.setOnClickListener { model.run(apk) { "check" } }
+        reload.setOnClickListener { model.run(apk) { "reload" } }
+        guardCheck.setOnClickListener { model.run(apk) { "guard-status" } }
+        guardReset.setOnClickListener {
+            model.run(apk) {
+                // 直列ワーカーで保存に成功した場合だけリセットを要求する。
+                val epoch = GuardPreferences.incrementResetEpoch(appContext)
+                "reset-guard $epoch"
+            }
+        }
+        install.setOnClickListener { model.run(apk) { "install-cli" } }
         model.state.observe(
             this,
             Observer { value: MainActivity.State ->
@@ -305,28 +315,14 @@ class MainActivity : AppCompatActivity() {
         pages.restore()
     }
 
-    private fun guardMessage(code: String?): Int {
-        return when (code) {
-            "GUARD_BLOCKED" -> R.string.reload_guard_status_blocked
-            "GUARD_RESET" -> R.string.reload_guard_status_reset
-            "GUARD_OK",
-            "READY",
-            "SETUP",
-            "RELOADED" -> R.string.reload_guard_status_ok
-            else -> R.string.reload_guard_status_unknown
-        }
-    }
-
-    private fun message(code: String?): Int {
+    private fun message(code: String): Int {
+        if (code.startsWith("GUARD_")) return guardMessage(code)
         return when (code) {
             "READY" -> R.string.reload_status_ready
             "SETUP" -> R.string.reload_status_setup
             "CONTRACT_UNAVAILABLE" -> R.string.reload_status_contract_unavailable
             "RELOADED" -> R.string.reload_status_done
             "INSTALLED" -> R.string.reload_status_cli
-            "GUARD_BLOCKED" -> R.string.reload_guard_status_blocked
-            "GUARD_RESET" -> R.string.reload_guard_status_reset
-            "GUARD_OK" -> R.string.reload_guard_status_ok
             "WAITING" -> R.string.reload_root_waiting
             "ROOT_REQUIRED" -> R.string.reload_root_denied
             "TIMEOUT" -> R.string.reload_root_timeout
@@ -335,6 +331,7 @@ class MainActivity : AppCompatActivity() {
             "UNSUPPORTED",
             "UNSUPPORTED_USER" -> R.string.reload_status_unsupported
             "UNLOCK_NEEDED" -> R.string.reload_status_unlock
+            "RELOAD_TIMEOUT" -> R.string.reload_status_timeout
             "CLI_CONFLICT" -> R.string.reload_status_cli_conflict
             "BUSY" -> R.string.reload_status_busy
             "UNKNOWN" -> R.string.reload_status_unknown

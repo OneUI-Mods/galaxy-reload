@@ -14,7 +14,7 @@ import java.util.ArrayList
 import kotlin.math.max
 import kotlin.math.min
 
-/* Fixed navigation, with independent scrolling and saved positions for every page. */
+/** ナビゲーションは固定し、各ページのスクロール位置を個別に保存する。 */
 class SettingsTabs
 constructor(
     context: Context,

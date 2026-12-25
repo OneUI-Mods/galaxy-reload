@@ -1,6 +1,6 @@
 package net.ryuya_dev.galaxyreload
 
-/** This opt-in path retains the keyguard and never creates an authentication handover. */
+/** 明示的に選択した場合のみロック画面を維持したまま再読み込みし、解除状態を引き継がない。 */
 internal object LockedReloadPolicy {
     fun rejection(
         user: Int,

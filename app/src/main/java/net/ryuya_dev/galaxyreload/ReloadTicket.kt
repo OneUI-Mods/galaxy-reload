@@ -3,7 +3,7 @@ package net.ryuya_dev.galaxyreload
 import java.util.Properties
 import kotlin.jvm.JvmRecord
 
-/* Protocol 2: a short-lived request in SystemUI's private, owner-only storage. */
+/** プロトコル 2 では、SystemUI の所有者だけが読める領域に短命な要求を保存する。 */
 @JvmRecord
 data class ReloadTicket(
     val boot: Int,

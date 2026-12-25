@@ -66,10 +66,11 @@ class ReloadHook : XposedModule() {
         val hostVersion = SystemUiCrashGuard.readSystemUiVersionCode(host)
         val moduleVersion = BuildConfig.VERSION_CODE
         val fingerprint = Build.FINGERPRINT
+        val pid = Process.myPid()
 
         val decision = runCatching {
             val exits = SystemUiCrashGuard.collectHistoricalExits(host)
-            guard.evaluateBeforeInstall(moduleVersion, hostVersion, fingerprint, exits)
+            guard.evaluateBeforeInstall(moduleVersion, hostVersion, fingerprint, exits, sessionPid = pid)
         }.getOrElse { error ->
             Log.w(TAG, "CrashGuard evaluation unavailable, continuing safely", error)
             SystemUiCrashGuard.Decision(
@@ -95,18 +96,12 @@ class ReloadHook : XposedModule() {
         try {
             // リソース参照などで別 ClassLoader によるコールバックが来る場合があるため、ホストの ClassLoader で契約を検証する。
             val contract = ReloadContract.bind(host.classLoader)
-            runCatching {
-                guard.markSessionStarted(
-                    pid = Process.myPid(),
-                    moduleVersion = moduleVersion,
-                    hostVersion = hostVersion,
-                    fingerprint = fingerprint,
-                )
-            }.onFailure { Log.w(TAG, "CrashGuard session start record skipped", it) }
             ReloadSession(this, contract, host, guard).install()
         } catch (error: Exception) {
+            runCatching { guard.markSessionStopped(pid) }
             Log.w(TAG, "SystemUI contract unavailable", error)
         } catch (error: LinkageError) {
+            runCatching { guard.markSessionStopped(pid) }
             Log.w(TAG, "SystemUI contract unavailable", error)
         }
     }

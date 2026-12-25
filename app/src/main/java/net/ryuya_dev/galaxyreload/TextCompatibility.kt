@@ -1,6 +1,6 @@
 package net.ryuya_dev.galaxyreload
 
-/** Preserve pre-migration text behavior using Kotlin whitespace and Regex operations. */
+/** Kotlin 移行前の空白判定と正規表現による分割の挙動を保つ。 */
 internal object TextCompatibility {
     private fun isWhitespace(char: Char): Boolean =
         char.isWhitespace() && char != '\u00a0' && char != '\u2007' && char != '\u202f'
@@ -10,7 +10,7 @@ internal object TextCompatibility {
     fun isBlank(value: CharSequence): Boolean = value.all { isWhitespace(it) }
 
     fun split(value: String, regex: String): Array<String> {
-        // Compile even for empty input so malformed expressions still fail as before.
+        // 空文字列でも不正な正規表現で例外が発生するよう、先にコンパイルする。
         val separator = Regex(regex)
         if (value.isEmpty()) return arrayOf("")
         val parts = separator.split(value)

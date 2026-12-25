@@ -8,7 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.jvm.JvmRecord
 
-/* Fixed commands only. Both process lifetime and captured output are bounded. */
+/** 固定コマンドだけを実行し、プロセスの実行時間と取得する出力量を制限する。 */
 class RootShell {
     class Denied : IOException()
 
@@ -46,10 +46,8 @@ class RootShell {
         fun execute(command: String?): RootShell.Outcome {
             val process: Process?
             try {
-                // App data isolation survives a plain su. Use KernelSU's global mount namespace so
-                // the
-                // helper sees the real SystemUI private directory rather than this app's isolated
-                // mounts.
+                // 通常の su でもアプリデータの分離は維持されるため、SystemUI の実ディレクトリを
+                // 参照するヘルパーには KernelSU のグローバルマウント名前空間を使う。
                 process =
                     ProcessBuilder("su", "-M", "-c", command).redirectErrorStream(true).start()
             } catch (missing: IOException) {
