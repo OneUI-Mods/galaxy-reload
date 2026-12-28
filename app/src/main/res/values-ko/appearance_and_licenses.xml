@@ -1,0 +1,9 @@
+<resources>
+    <string name="material_you">Material You</string>
+    <string name="material_you_description">배경화면에 맞춰 앱 색상을 조정합니다. 끄면 기본 파란색 테마가 적용됩니다.</string>
+    <string name="material_you_unavailable">이 기기에서는 지원되지 않아 기본 파란색 테마를 사용합니다.</string>
+    <string name="license_summary">이 앱 및 사용 중인 라이브러리(총 %1$d개 항목)</string>
+    <string name="license_copied">복사했습니다</string>
+    <string name="license_app_section">이 앱</string>
+    <string name="license_libraries_section">오픈소스 라이브러리</string>
+</resources>
