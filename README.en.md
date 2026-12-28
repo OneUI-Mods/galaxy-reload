@@ -1,12 +1,12 @@
 # Galaxy Reload
 
-[日本語](README.md) · [English](README.en.md)
+[日本語](README.md) · [**English**](README.en.md) · [한국어](docs/README.ko.md) · [简体中文](docs/README.zh-CN.md) · [繁體中文](docs/README.zh-TW.md) · [Русский](docs/README.ru.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Bahasa Indonesia](docs/README.id.md) · [Türkçe](docs/README.tr.md) · [Español](docs/README.es.md)
 
 Galaxy Reload reloads only SystemUI while the screen is on and the device is unlocked. The app’s built-in Vector hook preserves the unlocked session without changing credentials or lock settings.
 
 ## Requirements
 
-- A rooted Galaxy running Android 16 (API 36) or later (`minSdk = 36`, `targetSdk = 37`). Use the Android owner account.
+- A rooted Galaxy running Android 16 (API 36) or later (`arm64-v8a`, `minSdk = 36`, `targetSdk = 37`). Use the Android owner account.
 - A SystemUI build that passes the structural checks for the required classes, methods, and fields.
 - Vector with support for libxposed API 102.
 
@@ -23,7 +23,7 @@ During a normal reload, Galaxy Reload refuses to carry over the unlocked session
 
 ## SystemUI crash protection
 
-Galaxy Reload automatically pauses its hooks after **3 incidents within 120 seconds**, counting both SystemUI crashes and foreground “Application Not Responding” (ANR) events. Intentional reloads initiated by Galaxy Reload do not count.
+Shared crash protection powered by `xposed-runtime-kit` automatically pauses Galaxy Reload’s hooks after **3 incidents within 120 seconds**, counting both SystemUI crashes and foreground “Application Not Responding” (ANR) events. Intentional reloads initiated by Galaxy Reload do not count. The module also uses the shared `InlineDeoptimizer` to avoid missed hooks caused by ART method inlining.
 
 On the **Reload** tab, tap **Check protection status** to see whether the hooks are paused. To resume, tap **Reset protection state**, then reload SystemUI. Updating the module, SystemUI, or the OS also clears the pause automatically the next time SystemUI starts.
 
@@ -55,19 +55,27 @@ The app supports Material 3 light and dark themes. On the **About** tab, toggle 
 
 Open **Open-source licenses** on the **About** tab to view the list and details in a unified full-screen interface. Search the list by library or license name, then copy the license text from the details screen.
 
+## Supported languages
+
+The app supports all 10 languages below:
+
+- 日本語 / English / 한국어 / 简体中文 / 繁體中文 / Русский / Português (Brasil) / Bahasa Indonesia / Türkçe / Español
+
+On Android 13 and later, you can set a per-app language in Android **Settings → Apps → App languages** (`android:localeConfig`).
+
 ## APK size and memory usage
 
 The hook stays active only in the main SystemUI process. It immediately detaches from helper processes, including those that handle screenshots.
 
-The release APK uses R8 to shrink DEX code and resources. It includes native libraries only for `arm64-v8a` and language resources only for English (`en`) and Japanese (`ja`). These optimizations reduce APK size and the memory used by resident DEX code in the SystemUI process.
+The release APK uses R8 to shrink DEX code and resources. It includes native libraries only for `arm64-v8a` and language resources only for the 10 supported locales. These optimizations reduce APK size and the memory used by resident DEX code in the SystemUI process.
 
 ## String compatibility
 
-License search and version display once again handle certain whitespace characters as they did in earlier versions.
+License search and version display preserve backward-compatible handling of special whitespace characters.
 
 ## Development and licenses
 
-- See the [developer guide (Japanese)](docs/development.md) and [Build environment / ビルド環境](docs/build-environment.md) for build instructions, architecture, and verification methods.
+- See the [developer guide (Japanese)](docs/development.md) and [build environment](docs/build-environment.md) for build instructions, architecture, and verification methods.
 - Report problems through [Issues](https://github.com/OneUI-Mods/galaxy-reload/issues). Include the device model, OS and target app versions, and steps to reproduce.
 - See [LICENSE](LICENSE) for the app’s license and the in-app or bundled third-party notices for dependency licenses.
 
