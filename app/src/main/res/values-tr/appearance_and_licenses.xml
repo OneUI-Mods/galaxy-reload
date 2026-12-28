@@ -1,0 +1,9 @@
+<resources>
+    <string name="material_you">Material You</string>
+    <string name="material_you_description">Uygulama renklerini duvar kağıdınızla eşleştirin (kapalıyken varsayılan mavi tema kullanılır)</string>
+    <string name="material_you_unavailable">Bu cihazda desteklenmiyor; varsayılan mavi tema kullanılıyor</string>
+    <string name="license_summary">Bu uygulama ve kitaplıkları (%1$d)</string>
+    <string name="license_copied">Kopyalandı</string>
+    <string name="license_app_section">Bu uygulama</string>
+    <string name="license_libraries_section">Açık kaynak kitaplıkları</string>
+</resources>

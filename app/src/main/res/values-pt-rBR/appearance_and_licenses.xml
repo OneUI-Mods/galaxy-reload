@@ -1,0 +1,9 @@
+<resources>
+    <string name="material_you">Material You</string>
+    <string name="material_you_description">Combinar as cores do app com o papel de parede (usa o tema azul padrão quando desativado)</string>
+    <string name="material_you_unavailable">Não compatível com este dispositivo; usando o tema azul padrão</string>
+    <string name="license_summary">Este app e suas bibliotecas (%1$d)</string>
+    <string name="license_copied">Copiado</string>
+    <string name="license_app_section">Este app</string>
+    <string name="license_libraries_section">Bibliotecas de código aberto</string>
+</resources>

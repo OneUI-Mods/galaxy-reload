@@ -1,0 +1,9 @@
+<resources>
+    <string name="material_you">Material You</string>
+    <string name="material_you_description">Sesuaikan warna aplikasi dengan wallpaper Anda (menggunakan tema biru bawaan saat nonaktif)</string>
+    <string name="material_you_unavailable">Tidak didukung di perangkat ini; menggunakan tema biru bawaan</string>
+    <string name="license_summary">Aplikasi ini dan pustakanya (%1$d)</string>
+    <string name="license_copied">Disalin</string>
+    <string name="license_app_section">Aplikasi ini</string>
+    <string name="license_libraries_section">Pustaka sumber terbuka</string>
+</resources>
