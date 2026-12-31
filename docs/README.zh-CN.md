@@ -82,3 +82,9 @@ Hook 仅常驻主 SystemUI 进程，遇到截图处理等辅助进程会立即�
 Galaxy Reload 并非 Samsung 官方应用。
 
 [OneUI Mods 应用目录](https://github.com/OneUI-Mods)
+
+## 支持开发
+
+如果这个项目对你有帮助，欢迎通过 [GitHub Sponsors](https://github.com/sponsors/ryuya0124) 支持我的开发工作。
+
+[![支持开发](https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ryuya0124)
